@@ -1,0 +1,14 @@
+# CPU-only.  Tested on Python 3.12 with the versions below; newer versions are
+# likely fine, but the notebooks were executed with exactly these.
+jax==0.12.0.1
+jaxlib==0.12.0.1
+numpy==2.5.4
+pandas==3.1.0
+scikit-learn==1.9.0
+matplotlib==3.11.2
+
+# notebook tooling (pip install jupyter is not required)
+nbformat==5.10.4
+nbconvert==7.16.6
+ipykernel==6.29.5
+jupyter_client==8.6.3

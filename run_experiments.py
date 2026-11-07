@@ -1,0 +1,58 @@
+"""
+run_experiments.py -- CLI driver.
+
+    python run_experiments.py --quick                 # ~10 min on a laptop CPU
+    python run_experiments.py --quick --only C1 C7    # selected experiments
+    python run_experiments.py                         # full presets
+    python run_experiments.py --quick --figures       # also write figures/
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import time
+
+import experiments as X
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--quick", action="store_true", help="small presets, for a laptop")
+    ap.add_argument("--only", nargs="*", default=None,
+                    help="subset of C1 C2 C3 C4 C5 C6 C7")
+    ap.add_argument("--out", default="results", help="output directory")
+    ap.add_argument("--figures", action="store_true", help="render figures too")
+    ap.add_argument("--name", default=None, help="results file stem")
+    args = ap.parse_args()
+
+    preset = "quick" if args.quick else "full"
+    t0 = time.time()
+    res = X.run_all(preset=preset, only=args.only)
+
+    os.makedirs(args.out, exist_ok=True)
+    stem = args.name or preset
+    path = os.path.join(args.out, f"{stem}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(res, f, indent=1)
+    print(f"\nwrote {path}  ({round(time.time() - t0, 1)} s total)")
+
+    if args.figures:
+        import plots
+        made = plots.make_all(res, os.path.join(args.out, "figures"))
+        print("figures:", *made, sep="\n  ")
+
+    # console summary of the headline
+    if "C1" in res:
+        t = res["C1"]["table"]
+        print("\nC1 utility ranking")
+        for k in sorted(t, key=lambda k: -t[k]["utility"]):
+            print(f"  {t[k].get('label', k):26s} {t[k]['utility']:.3f}  "
+                  f"Q={t[k]['quality']:.3f} C={t[k]['cost']:.2f}")
+        d = res["C1"]["paired_diff"]
+        print(f"\nJEPA minus {res['C1']['paired_vs']}: {d['mean']:+.3f} "
+              f"[{d['lo']:+.3f}, {d['hi']:+.3f}] (95% paired bootstrap)")
+
+
+if __name__ == "__main__":
+    main()
