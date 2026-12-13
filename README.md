@@ -19,8 +19,8 @@ committed already executed.
 ```bash
 pip install -r requirements.txt
 
-python smoke_test.py                              # ~15 s end-to-end sanity check
-python run_experiments.py --quick --figures       # ~7 min, writes results/quick.json + figures/
+python src/smoke_test.py                          # ~15 s end-to-end sanity check
+python src/run_experiments.py --quick --figures   # ~7 min, writes results/quick.json + figures/
 python -m nbconvert --to notebook --execute --inplace notebooks/01_world_diagnostics.ipynb
 # notebooks 03 and 04 read results/quick.json
 ```
@@ -28,7 +28,7 @@ python -m nbconvert --to notebook --execute --inplace notebooks/01_world_diagnos
 `python -m nbconvert` is used instead of the `jupyter` launcher because the
 latter is not always on `PATH` on Windows.
 
-Regenerate the notebooks at any time with `python make_notebooks.py`.
+Regenerate the notebooks at any time with `python src/make_notebooks.py`.
 
 | notebook | what it does |
 |---|---|
@@ -80,7 +80,7 @@ the heads with the backbone frozen on a budget counted in **queries**.
 ## Results (`--quick`: 250 labelled queries, 1500 test queries, λ = 0.02)
 
 > Full suite tables (C1–C8), paired CIs, router metrics and limitations:
-> [`results.md`](results.md).
+> [`results/results.md`](results/results.md).
 
 ### C1 — headline at h = 1.5, κ = 0.9
 
@@ -329,23 +329,30 @@ These are not footnotes — they are the actual findings.
 
 ## Repository layout
 
+Three folders: `src/` (code), `notebooks/` (walkthroughs), `results/` (JSON,
+figures, report). `README.md` and `requirements.txt` sit at the root.
+
 ```
-data.py            synthetic world: headroom h, detectability κ, costs, sample dispersion
-models.py          JEPA backbone (encoder / transition / goal / sufficiency / heads)
-train_jepa.py      stage-1 SSL, energy head, stage-2 heads, model-embedding onboarding
-cascade.py         cascade rollout, routers, oracles, metrics
-baselines.py       ridge/MLP routers, verifiers, Δ models, self-consistency
-external_baselines.py  FrugalGPT, AutoMix, MoT, Unified cascade routing, HybridLLM
-routereval.py      RouterEval routers (kNN / cluster / A3M / r_o) and metrics
-pipeline.py        fair-comparison layer: configs, worlds, policies, tuning, Pareto
-experiments.py     C1–C8
-evaluate.py        AUROC, Spearman, ECE, bootstrap CIs, cost-quality envelopes
-plots.py           all figures
-run_experiments.py CLI
-make_notebooks.py  regenerates notebooks/
-smoke_test.py      fast end-to-end check
-results/quick.json committed results used by notebooks 03–04
-results/figures/   committed figures
+src/
+  data.py            synthetic world: headroom h, detectability κ, costs, sample dispersion
+  models.py          JEPA backbone (encoder / transition / goal / sufficiency / heads)
+  train_jepa.py      stage-1 SSL, energy head, stage-2 heads, model-embedding onboarding
+  cascade.py         cascade rollout, routers, oracles, metrics
+  baselines.py       ridge/MLP routers, verifiers, Δ models, self-consistency
+  external_baselines.py  FrugalGPT, AutoMix, MoT, Unified cascade routing, HybridLLM
+  routereval.py      RouterEval routers (kNN / cluster / A3M / r_o) and metrics
+  pipeline.py        fair-comparison layer: configs, worlds, policies, tuning, Pareto
+  experiments.py     C1–C8
+  evaluate.py        AUROC, Spearman, ECE, bootstrap CIs, cost-quality envelopes
+  plots.py           all figures
+  run_experiments.py CLI
+  make_notebooks.py  regenerates notebooks/
+  smoke_test.py      fast end-to-end check
+notebooks/           01 world diagnostics · 02 JEPA training · 03 experiments · 04 summary
+results/
+  quick.json         committed results used by notebooks 03–04
+  results.md         full C1–C8 report
+  figures/           committed figures
 ```
 
 ---

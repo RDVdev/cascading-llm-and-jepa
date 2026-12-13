@@ -1,8 +1,8 @@
 """
 make_notebooks.py -- regenerates the four notebooks.
 
-    python make_notebooks.py          # writes notebooks/*.ipynb
-    jupyter nbconvert --to notebook --execute --inplace notebooks/*.ipynb
+    python src/make_notebooks.py          # writes notebooks/*.ipynb
+    python -m nbconvert --to notebook --execute --inplace notebooks/*.ipynb
 """
 from __future__ import annotations
 
@@ -10,7 +10,8 @@ import os
 import nbformat as nbf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "notebooks")
+ROOT = os.path.dirname(HERE)
+OUT = os.path.join(ROOT, "notebooks")
 
 
 def nb(cells):
@@ -33,7 +34,11 @@ def code(s):
 
 SETUP = """
 import os, sys, json
-sys.path.insert(0, os.path.abspath(".."))
+# Works whether the kernel starts in the repo root or in notebooks/.
+ROOT = os.path.abspath(os.path.join(os.getcwd(), ".."))
+if not os.path.isdir(os.path.join(ROOT, "src")):
+    ROOT = os.getcwd()
+sys.path.insert(0, os.path.join(ROOT, "src"))
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -475,7 +480,7 @@ n03 = nb([
 Loads `results/quick.json`, produced by
 
 ```bash
-python run_experiments.py --quick --figures
+python src/run_experiments.py --quick --figures
 ```
 
 Every learned policy had its operating point (an additive bias on its
@@ -486,9 +491,9 @@ queries.
 """),
     code(SETUP),
     code("""
-path = os.path.join("..", "results", "quick.json")
+path = os.path.join(ROOT, "results", "quick.json")
 if not os.path.exists(path):
-    raise SystemExit("run `python run_experiments.py --quick --figures` first")
+    raise SystemExit("run `python src/run_experiments.py --quick --figures` first")
 R = json.load(open(path, encoding="utf-8"))
 print("blocks:", list(R))
 for k, v in R.items():
@@ -776,7 +781,7 @@ claims it does not. It is deliberately written as *what survived* rather than
 """),
     code(SETUP),
     code("""
-R = json.load(open(os.path.join("..", "results", "quick.json"), encoding="utf-8"))
+R = json.load(open(os.path.join(ROOT, "results", "quick.json"), encoding="utf-8"))
 out = []
 c1 = R["C1"]
 t = c1["table"]

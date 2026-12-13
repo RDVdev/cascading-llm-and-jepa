@@ -1,10 +1,10 @@
 """
 run_experiments.py -- CLI driver.
 
-    python run_experiments.py --quick                 # ~10 min on a laptop CPU
-    python run_experiments.py --quick --only C1 C7    # selected experiments
-    python run_experiments.py                         # full presets
-    python run_experiments.py --quick --figures       # also write figures/
+    python src/run_experiments.py --quick                 # ~10 min on a laptop CPU
+    python src/run_experiments.py --quick --only C1 C7    # selected experiments
+    python src/run_experiments.py                         # full presets
+    python src/run_experiments.py --quick --figures       # also write figures/
 """
 from __future__ import annotations
 
@@ -12,8 +12,11 @@ import argparse
 import json
 import os
 import time
+from pathlib import Path
 
 import experiments as X
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
@@ -21,7 +24,8 @@ def main():
     ap.add_argument("--quick", action="store_true", help="small presets, for a laptop")
     ap.add_argument("--only", nargs="*", default=None,
                     help="subset of C1 C2 C3 C4 C5 C6 C7 C8")
-    ap.add_argument("--out", default="results", help="output directory")
+    ap.add_argument("--out", default=str(ROOT / "results"),
+                    help="output directory (default: <repo>/results)")
     ap.add_argument("--figures", action="store_true", help="render figures too")
     ap.add_argument("--name", default=None, help="results file stem")
     args = ap.parse_args()
