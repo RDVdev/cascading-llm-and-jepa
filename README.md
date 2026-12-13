@@ -243,7 +243,8 @@ Insert a 5th model (never seen in stage 1) after rung 1; ladder becomes
 | 128 | +0.130 | +0.076 | +0.127 | 0.720 | 0.670 | 0.607 |
 
 Honest reading: the *fitted embedding* only beats an untrained placeholder slot
-from ~32–64 queries on; at 8 queries it is noise. What is true at every budget is
+from ~64 queries on (the 32-query difference is +0.0002); at 8–16 queries it is
+worse. What is true at every budget is
 that a from-scratch raw-feature Δ model on the same 8–16 queries is worse than
 doing nothing, while the JEPA path is already above always-cheap. This is
 "onboarding is cheap relative to training a new head", not "8 queries are enough

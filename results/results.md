@@ -7,7 +7,7 @@ RouterEval router suite, and HybridLLM. All values come from
 `results/quick.json`, produced by:
 
 ```bash
-python run_experiments.py --quick --figures
+python src/run_experiments.py --quick --figures
 ```
 
 The suite is a **synthetic, controlled testbed**, not a real-LLM evaluation.
@@ -398,7 +398,7 @@ rung expensive.
 | 0.2 | 2.41 | 2.44 | 1.32 | 1.32 | 1.41 | 2.48 | 1.26 | 1.86 | 0.45 | 3.34 |
 
 JEPA utility falls 0.740 → 0.575 as μ goes 0 → 0.2, while p95 latency drops
-4.89 s → 2.41 s. Self-consistency degrades faster at high μ (0.560) because it
+4.89 s → 2.41 s. Self-consistency degrades faster at high μ (0.559) because it
 cannot price the next rung's latency. AutoMix is slightly ahead of JEPA at μ = 0.05
 (0.687 vs 0.683) but behind at μ = 0.2 (0.570 vs 0.575).
 
@@ -479,9 +479,9 @@ it is not claimed to have been done here.
 | item | value |
 |---|---|
 | results file | `results/quick.json` |
-| command | `python run_experiments.py --quick --figures` |
+| command | `python src/run_experiments.py --quick --figures` |
 | preset | `quick` (250 labelled queries, 1500 test queries) |
-| suite runtime | ≈ 7.5 min on CPU |
+| suite runtime | ≈ 8.5 min on CPU |
 | figures | `results/figures/C1_pareto.png` … `C8_benchmark.png` |
 | notebooks | `03_cascade_experiments.ipynb`, `04_results_summary.ipynb` |
 
