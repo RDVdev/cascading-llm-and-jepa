@@ -26,6 +26,8 @@ import models as Mo
 import train_jepa as T
 import baselines as B
 import cascade as C
+import external_baselines as XB
+import routereval as RE
 
 LADDER = D.LADDER
 
@@ -134,6 +136,7 @@ def fit_baselines(ds: dict, n_queries: int = 400, seed: int = 0,
     K, M = len(ladder), len(D.MODEL_NAMES)
 
     qrows = T.build_quality_rows(s["q"], s["R"], s["Q"], ladder)
+    cheap, fallback = int(ladder[0]), int(ladder[-1])
     return dict(
         ridge_router=B.RidgeRouter().fit(s["q"], s["Q"][:, ladder]),
         mlp_router=B.MLPRouter(D.D_Q, K, seed=seed).fit(s["q"], s["Q"][:, ladder], steps=steps),
@@ -143,6 +146,22 @@ def fit_baselines(ds: dict, n_queries: int = 400, seed: int = 0,
         ridge_delta=B.RidgeDelta().fit(s["q"], s["R"], s["Q"], ladder),
         mlp_delta=B.MLPDelta(D.D_Q, D.D_R, M, seed=seed).fit(
             s["q"], s["R"], s["Q"], ladder, steps=steps),
+        # published cascade analogues -------------------------------------------------
+        frugalgpt=XB.FrugalGPT("ridge", D.D_Q, D.D_R).fit(
+            qrows["q"], qrows["r"], qrows["y"]),
+        frugalgpt_mlp=XB.FrugalGPT("mlp", D.D_Q, D.D_R, seed=seed).fit(
+            qrows["q"], qrows["r"], qrows["y"], steps=steps),
+        automix=XB.AutoMix(D.D_Q, D.D_R, seed=seed).fit(
+            s, ladder, steps=steps, seed=seed),
+        # RouterEval suite -----------------------------------------------------------
+        knn_router=RE.KNNRouter(k=5).fit(s["q"], s["Q"][:, ladder]),
+        cluster_router=RE.ClusterRouter(n_clusters=3, seed=seed).fit(
+            s["q"], s["Q"][:, ladder]),
+        a3m_router=RE.A3MRouter(k=5).fit(s["q"], s["Q"][:, ladder]),
+        ro_router=RE.RORouter().fit(s["q"], s["Q"][:, ladder]),
+        random_router=RE.RandomRouter(seed=seed).fit(s["q"], s["Q"][:, ladder]),
+        hybridllm=XB.HybridLLM("ridge", D.D_Q, seed=seed).fit(
+            s["q"], s["Q"], cheap, fallback),
     )
 
 
@@ -220,6 +239,13 @@ def build_policies(bundle: dict, baselines: dict, seed: int = 0,
                    ladder=LADDER, beta: float = 0.02) -> dict:
     """Name -> policy (bias still 0; tune() sets the operating point)."""
     m = bundle["model"]
+
+    def route_fn(q):
+        return baselines["ridge_router"].predict(q)
+
+    def quality_fn(q, r):
+        return baselines["mlp_verifier"].predict(q, r)
+
     return dict(
         jepa_delta=C.ScoredPolicy(jepa_delta_score(m, ladder, True, beta),
                                   "jepa-delta+energy"),
@@ -235,6 +261,14 @@ def build_policies(bundle: dict, baselines: dict, seed: int = 0,
                                    "ridge-delta"),
         consistency=ConsistencyPolicy(ladder),
         random=C.RandomPolicy(seed),
+        # published cascade analogues ---------------------------------------------
+        frugalgpt=C.ScoredPolicy(XB.frugalgpt_score(baselines["frugalgpt"]), "frugalgpt"),
+        frugalgpt_mlp=C.ScoredPolicy(XB.frugalgpt_score(baselines["frugalgpt_mlp"]),
+                                     "frugalgpt-mlp"),
+        automix=XB.AutoMixPolicy(baselines["automix"], ladder),
+        automix_nolabel=XB.AutoMixPolicy(None, ladder, label_free=True),
+        mot=XB.MoTPolicy(ladder),
+        unified=XB.UnifiedCascade(route_fn, quality_fn, ladder),
     )
 
 
@@ -286,7 +320,35 @@ POLICY_LABELS = {
     "ridge_delta": "ridge delta (raw)",
     "consistency": "self-consistency",
     "random": "random",
+    # published benchmarks (offline analogues)
+    "frugalgpt": "FrugalGPT (ridge scorer)",
+    "frugalgpt_mlp": "FrugalGPT (MLP scorer)",
+    "automix": "AutoMix (meta-verifier)",
+    "automix_nolabel": "AutoMix (dispersion-only)",
+    "mot": "Mixture-of-Thoughts",
+    "unified": "Unified cascade routing",
 }
+
+ROUTER_LABELS = {
+    "ridge-router": "linear router (RouterEval/MLPR_LinearR)",
+    "mlp-router": "MLP router (RouterEval/MLPR_LinearR)",
+    "jepa-router": "JEPA router",
+    "routereval-knn": "kNN router (RouterEval)",
+    "routereval-cluster": "KMeans cluster router (RouterEval)",
+    "routereval-a3m": "A3M weighted kNN (RouterEval)",
+    "routereval-r_o": "r_o: best single model (RouterEval)",
+    "routereval-random": "random router (RouterEval)",
+    "hybridllm": "HybridLLM (tuned threshold)",
+    "oracle-router": "oracle router",
+}
+
+# The external methods are the ones with an actual published paper behind them.
+EXTERNAL_CASCADES = ["frugalgpt", "frugalgpt_mlp", "automix", "automix_nolabel",
+                     "mot", "unified"]
+CLASSIC_CASCADES = ["mlp_verifier", "ridge_verifier", "mlp_delta", "ridge_delta",
+                    "consistency"]
+EXTERNAL_ROUTERS = ["routereval-knn", "routereval-cluster", "routereval-a3m",
+                    "routereval-r_o", "routereval-random", "hybridllm"]
 
 
 def eval_policy_set(policies: dict, ds_val: dict, ds_test: dict, lam: float,
@@ -385,17 +447,75 @@ def pareto(policy: C.Policy, ds_val: dict, ds_test: dict, lam: float,
     return np.asarray(rows)
 
 
-def router_utilities(baselines: dict, model, ds: dict, lam: float,
-                     ladder=LADDER) -> dict:
-    """Depth-1 routing baselines (one call, one model)."""
-    Qh = {
+def router_qhats(baselines: dict, model, ds: dict, ladder=LADDER) -> dict:
+    """Predicted quality per rung for every depth-1 router."""
+    return {
         "ridge-router": baselines["ridge_router"].predict(ds["q"]),
         "mlp-router": baselines["mlp_router"].predict(ds["q"]),
         "jepa-router": model.route_all(ds["q"], list(ladder)),
+        "routereval-knn": baselines["knn_router"].predict(ds["q"]),
+        "routereval-cluster": baselines["cluster_router"].predict(ds["q"]),
+        "routereval-a3m": baselines["a3m_router"].predict(ds["q"]),
+        "routereval-r_o": baselines["ro_router"].predict(ds["q"]),
+        "routereval-random": baselines["random_router"].predict(ds["q"]),
     }
+
+
+def _choice_result(choice, data, ladder=LADDER, lam=0.0, mu=0.0) -> C.CascadeResult:
+    """Build a CascadeResult for a fixed depth-1 model choice per query."""
+    lad = np.asarray(ladder)
+    choice = np.asarray(choice, np.int32)
+    idx = np.arange(len(choice))
+    quality = data["Q"][idx, choice].astype(np.float32)
+    cost = D.COSTS[choice].astype(np.float32)
+    latency = (data["lat"][idx, choice] if "lat" in data
+               else D.LATENCIES[choice]).astype(np.float32)
+    return C.CascadeResult(
+        quality=quality, cost=cost, latency=latency,
+        stages=np.ones(len(choice), np.int32), choice=choice,
+        first_quality=quality.copy(), first_cost=cost.copy(),
+        escalated=np.zeros(len(choice), bool),
+    )
+
+
+def tune_hybridllm(model, ds_val: dict, ds_test: dict, lam: float,
+                   ladder=LADDER, mu: float = 0.0) -> dict:
+    """Tune the HybridLLM sufficiency threshold on val, evaluate once on test."""
+    cheap, fallback = int(ladder[0]), int(ladder[-1])
+    pv = model.predict_proba(ds_val["q"])
+    thetas = np.unique(np.concatenate([np.quantile(pv, np.linspace(0.0, 1.0, 25)),
+                                       [1.1]]))
+    best_t, best_u = 0.0, -np.inf
+    for t in thetas:
+        res = _choice_result(RE.choice_for_threshold(pv, cheap, fallback, t),
+                             ds_val, ladder, lam, mu)
+        u = util(res, lam, mu)
+        if u > best_u:
+            best_t, best_u = float(t), u
+    pt = model.predict_proba(ds_test["q"])
+    res = _choice_result(RE.choice_for_threshold(pt, cheap, fallback, best_t),
+                         ds_test, ladder, lam, mu)
+    s = C.summarize(res, ds_test, ladder, lam, mu)
+    best_single = float(max(ds_test["Q"][:, int(m)].mean() for m in ladder))
+    s.update(bias=best_t, label=ROUTER_LABELS["hybridllm"],
+             mu=float(s["quality"]), Vr=float(s["quality"]) / max(best_single, 1e-9),
+             Ep=RE.entropy_of_binary(pt), best_single=best_single)
+    return s
+
+
+def router_utilities(baselines: dict, model, ds: dict, lam: float,
+                     ladder=LADDER, ds_val: dict | None = None,
+                     mu: float = 0.0) -> dict:
+    """Depth-1 routing baselines (one call, one model)."""
     out = {}
-    for name, qh in Qh.items():
-        res = C.run_router(qh, ds, ladder, lam)
-        out[name] = C.summarize(res, ds, ladder, lam)
-        out[name]["label"] = name
+    for name, qh in router_qhats(baselines, model, ds, ladder).items():
+        res = C.run_router(qh, ds, ladder, lam, mu)
+        s = C.summarize(res, ds, ladder, lam, mu)
+        m = RE.router_metrics(qh, ds, ladder, lam, mu)
+        s.update(mu=m["mu"], Vr=m["Vr"], Ep=m["Ep"], best_single=m["best_single"])
+        s["label"] = ROUTER_LABELS.get(name, name)
+        out[name] = s
+    if ds_val is not None and "hybridllm" in baselines:
+        out["hybridllm"] = tune_hybridllm(baselines["hybridllm"], ds_val, ds,
+                                          lam, ladder, mu)
     return out

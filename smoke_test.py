@@ -8,6 +8,9 @@ import train_jepa as T
 import cascade as C
 import baselines as B
 import evaluate as E
+import pipeline as P
+import external_baselines as XB
+import routereval as RE
 
 
 def main():
@@ -54,6 +57,33 @@ def main():
     print(" verifier spearman", round(E.spearman(rv.predict(tqrows["q"], tqrows["r"]), tqrows["y"]), 3),
           round(E.spearman(mv.predict(tqrows["q"], tqrows["r"]), tqrows["y"]), 3))
     print(" delta val R2", round(md.val_r2, 3), "ridge delta train-only")
+
+    print("== published cascade baselines ==")
+    bl = P.fit_baselines(tr, n_queries=120, seed=0, steps=150)
+    pol = P.build_policies({"model": m}, bl, seed=0)
+    for name in ("frugalgpt", "frugalgpt_mlp", "automix", "automix_nolabel",
+                 "mot", "unified"):
+        p = pol[name]
+        if hasattr(p, "bind"):
+            p.bind(te)
+        res = C.run_cascade(p, te, D.LADDER, lam=D.LAM0)
+        s = C.summarize(res, te, lam=D.LAM0)
+        assert np.isfinite(s["utility"])
+        assert 0.0 <= s["escalation_rate"] <= 1.0
+        print(f" {name:18s} U={s['utility']:.3f} esc={s['escalation_rate']:.2f} "
+              f"stages={s['stages']:.2f}")
+
+    print("== RouterEval suite ==")
+    qh = P.router_qhats(bl, m, te)
+    for name, pred in qh.items():
+        assert pred.shape == (len(te["q"]), len(D.LADDER)), (name, pred.shape)
+        met = RE.router_metrics(pred, te, D.LADDER, D.LAM0)
+        assert np.isfinite(met["utility"]) and 0.0 <= met["mu"] <= 1.0
+        print(f" {name:22s} U={met['utility']:.3f} mu={met['mu']:.3f} "
+              f"Vr={met['Vr']:.3f} Ep={met['Ep']:.3f}")
+    print(" hybridllm", {k: round(v, 3) for k, v in
+                        P.tune_hybridllm(bl["hybridllm"], va, te, D.LAM0).items()
+                        if isinstance(v, (int, float))})
 
     print("== cascade ==")
     pol = C.DeltaPolicy(fn=lambda q, r, cur, nxt: m.delta(q, r, nxt),

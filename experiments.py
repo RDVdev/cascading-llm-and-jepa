@@ -1,5 +1,5 @@
 """
-experiments.py -- C1..C6.
+experiments.py -- C1..C8.
 
 C1  headline cost-quality comparison at one world setting
 C2  phase diagram in (headroom, detectability)
@@ -7,6 +7,8 @@ C3  label efficiency, including the no-sufficiency ablation
 C4  ladder design (which rungs to include / in what order)
 C5  onboarding a held-out model with k logged queries
 C6  latency-sensitive regime
+C7  pretraining-objective ablation
+C8  head-to-head against published cascade / router benchmarks
 
 Every experiment returns plain Python objects so it can be dumped to JSON and
 re-plotted in the notebooks.
@@ -23,6 +25,8 @@ import baselines as B
 import cascade as C
 import evaluate as EV
 import pipeline as P
+import external_baselines as XB
+import routereval as RE
 
 LADDER = D.LADDER
 
@@ -86,6 +90,10 @@ def verifier_diagnostics(bundle, bl, ds, ladder=LADDER) -> dict:
         "ridge-delta": bl["ridge_delta"].predict(ds["q"], ra, mid, len(D.MODEL_NAMES)),
         "jepa-verifier (-Q)": -model.quality(ds["q"], ra),
         "mlp-verifier (-Q)": -bl["mlp_verifier"].predict(ds["q"], ra),
+        "frugalgpt (-Qhat)": -bl["frugalgpt"].predict(ds["q"], ra),
+        "automix (-P)": -bl["automix"].predict(
+            ds["q"], ra, B.consistency_dispersion(ds, a)),
+        "mot (-agreement)": -XB.sample_agreement(ds, a),
         "self-consistency": B.consistency_dispersion(ds, a),
     }
     out["escalation_auroc"] = {k: EV.auroc(y, v) for k, v in scores.items()}
@@ -116,13 +124,26 @@ def exp_headline(preset="quick", h=1.5, k=0.9, seed=0, verbose=True) -> dict:
     rank = 1 + sum(1 for n in P.POLICY_LABELS if n != "jepa_delta"
                    and table[n]["utility"] > table["jepa_delta"]["utility"])
 
+    paired_by_method = {}
+    for name in P.EXTERNAL_CASCADES:
+        if name not in results:
+            continue
+        dm, dlo, dhi = EV.paired_diff_ci(u_j, _marginal(results[name], cfg.lam),
+                                         n=2000, seed=seed)
+        paired_by_method[name] = dict(mean=dm, lo=dlo, hi=dhi)
+
     curves = {}
     for name in ("jepa_delta", "jepa_delta_noe", "jepa_verifier", "mlp_verifier",
-                 "ridge_verifier", "mlp_delta", "ridge_delta", "consistency", "random"):
+                 "ridge_verifier", "mlp_delta", "ridge_delta", "consistency", "random",
+                 "frugalgpt", "frugalgpt_mlp", "automix", "automix_nolabel", "mot",
+                 "unified"):
         curves[name] = P.pareto(pol[name], va, te, cfg.lam).tolist()
 
-    routers = P.router_utilities(bl, b["model"], te, cfg.lam)
+    routers = P.router_utilities(bl, b["model"], te, cfg.lam, ds_val=va)
     routers.update({f"oracle-router": {**orc["router"], "label": "oracle router"}})
+    om = RE.router_metrics(te["Q"][:, list(D.LADDER)], te, D.LADDER, cfg.lam, cfg.mu)
+    routers["oracle-router"].update(mu=om["mu"], Vr=om["Vr"], Ep=om["Ep"],
+                                    best_single=om["best_single"])
     diag = verifier_diagnostics(b, bl, te)
     P_diag = diag
 
@@ -132,6 +153,7 @@ def exp_headline(preset="quick", h=1.5, k=0.9, seed=0, verbose=True) -> dict:
                                          n_test=cfg.n_test, preset=preset),
         table=table, curves=curves, routers=routers, diagnostics=P_diag,
         paired_vs=ref, paired_diff=dict(mean=diff, lo=lo, hi=hi),
+        paired_by_method=paired_by_method,
         rank=rank, n_compared=better,
         always_cheap_marginal_gain=float(table["jepa_delta"]["utility"]
                                          - table["always-cheap"]["utility"]),
@@ -167,24 +189,34 @@ def exp_phase(preset="quick", hs=None, ks=None, seed=0, verbose=True) -> dict:
             pol = P.build_policies(b, bl, seed, D.LADDER, cfg.beta)
             table = P.eval_policy_set(pol, va, te, cfg.lam)
             orc = P.oracle_metrics(te, cfg.lam)
-            routers = P.router_utilities(bl, b["model"], te, cfg.lam)
+            routers = P.router_utilities(bl, b["model"], te, cfg.lam, ds_val=va)
 
             base_names = ["mlp_verifier", "ridge_verifier", "mlp_delta",
                           "ridge_delta", "consistency"]
             best_name = max(base_names, key=lambda n: table[n]["utility"])
-            best_router = max(routers, key=lambda n: routers[n]["utility"])
+            ext_names = [n for n in P.EXTERNAL_CASCADES if n in table]
+            best_ext = max(ext_names, key=lambda n: table[n]["utility"])
+            classic_routers = ["ridge-router", "mlp-router", "jepa-router"]
+            best_router = max(classic_routers, key=lambda n: routers[n]["utility"])
+            ext_routers = [n for n in P.EXTERNAL_ROUTERS if n in routers]
+            best_router_ext = (max(ext_routers, key=lambda n: routers[n]["utility"])
+                               if ext_routers else None)
             cells.append(dict(
                 h=h, k=k,
                 jepa=table["jepa_delta"]["utility"],
                 jepa_noe=table["jepa_delta_noe"]["utility"],
                 jepa_verifier=table["jepa_verifier"]["utility"],
                 best_baseline=table[best_name]["utility"], best_baseline_name=best_name,
+                best_external=table[best_ext]["utility"], best_external_name=best_ext,
                 consistency=table["consistency"]["utility"],
                 cheap=table["always-cheap"]["utility"],
                 frontier=table["always-frontier"]["utility"],
                 oracle_cascade=orc["cascade"]["utility"],
                 oracle_router=orc["router"]["utility"],
                 router_best=routers[best_router]["utility"], router_best_name=best_router,
+                router_best_external=(routers[best_router_ext]["utility"]
+                                      if best_router_ext else None),
+                router_best_external_name=best_router_ext,
                 jepa_escalation=table["jepa_delta"]["escalation_rate"],
                 jepa_cost=table["jepa_delta"]["cost"],
                 jepa_quality=table["jepa_delta"]["quality"],
@@ -193,6 +225,7 @@ def exp_phase(preset="quick", hs=None, ks=None, seed=0, verbose=True) -> dict:
             ))
             print(f"  h={h:.1f} k={k:.2f}  jepa={cells[-1]['jepa']:.3f} "
                   f"best({best_name})={cells[-1]['best_baseline']:.3f} "
+                  f"ext({best_ext})={cells[-1]['best_external']:.3f} "
                   f"cheap={cells[-1]['cheap']:.3f}", flush=True)
 
     out = dict(name="C2_phase", preset=preset, hs=list(hs), ks=list(ks), cells=cells,
@@ -211,7 +244,8 @@ def exp_labels(preset="quick", h=1.5, k=0.9, budgets=None, seeds=(0, 1),
     budgets = ([40, 80, 160, 320] if preset == "quick"
                else [25, 50, 100, 200, 400, 800]) if budgets is None else budgets
     keep = ["jepa_delta", "jepa_delta_noe", "mlp_delta", "ridge_delta",
-            "mlp_verifier", "ridge_verifier", "consistency"]
+            "mlp_verifier", "ridge_verifier", "consistency",
+            "frugalgpt", "automix", "mot", "unified"]
     rows = []
     for seed in seeds:
         cfg = _cfg(preset, headroom=h, detectability=k, seed=seed, n_queries=max(budgets))
@@ -261,7 +295,7 @@ def exp_ladder(preset="quick", h=1.5, k=0.9, seed=0, verbose=True,
         pol = P.build_policies(b, bl, seed, ladder=lad, beta=cfg.beta)
         table = P.eval_policy_set(pol, va, te, cfg.lam, ladder=lad)
         orc = P.oracle_metrics(te, cfg.lam, ladder=lad)
-        routers = P.router_utilities(bl, b["model"], te, cfg.lam, ladder=lad)
+        routers = P.router_utilities(bl, b["model"], te, cfg.lam, ladder=lad, ds_val=va)
         best_router = max(routers, key=lambda n: routers[n]["utility"])
         rows.append(dict(
             ladder=list(lad), costs=[float(D.COSTS[m]) for m in lad],
@@ -269,6 +303,7 @@ def exp_ladder(preset="quick", h=1.5, k=0.9, seed=0, verbose=True,
             best_baseline=max(table[n]["utility"] for n in
                               ("mlp_verifier", "ridge_verifier", "mlp_delta",
                                "ridge_delta", "consistency")),
+            best_external=max(table[n]["utility"] for n in P.EXTERNAL_CASCADES),
             router=routers[best_router]["utility"], router_name=best_router,
             cheap=table["always-cheap"]["utility"],
             oracle_cascade=orc["cascade"]["utility"],
@@ -379,7 +414,8 @@ def exp_latency(preset="quick", h=1.5, k=0.9, seed=0, verbose=True, mus=None) ->
     va, te = b["ds"]["val"], b["ds"]["test"]
     bl = P.fit_baselines(b["ds"]["train"], cfg.n_queries, seed)
     pol = P.build_policies(b, bl, seed, D.LADDER, cfg.beta)
-    names = ["jepa_delta", "jepa_verifier", "mlp_verifier", "consistency"]
+    names = ["jepa_delta", "jepa_verifier", "mlp_verifier", "consistency",
+             "frugalgpt", "automix", "mot", "unified"]
     out = []
     for mu in mus:
         table = P.eval_policy_set({n: pol[n] for n in names}, va, te, cfg.lam, mu=mu)
@@ -434,11 +470,100 @@ def exp_ablation(preset="quick", h=1.5, k=0.9, seed=0, verbose=True) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# C8 published cascade / router benchmarks
+# ---------------------------------------------------------------------------
+def _escalation_auroc(policies, names, ds, lam, mu=0.0, ladder=LADDER) -> dict:
+    a, nxt = int(ladder[0]), int(ladder[1])
+    cur = np.zeros(len(ds["q"]), np.int32)
+    r = ds["R"][:, a]
+    y = (ds["Q"][:, nxt] - ds["Q"][:, a] > 0.05).astype(int)
+    out = {}
+    for name in names:
+        pol = policies[name]
+        if hasattr(pol, "bind"):
+            pol.bind(ds)
+        out[name] = EV.auroc(y, pol.escalation_score(ds["q"], r, cur, lam, mu))
+    return out
+
+
+def exp_benchmarks(preset="quick", seed=0, verbose=True, settings=None) -> dict:
+    """Head-to-head block for the published cascade and router benchmarks."""
+    t0 = time.time()
+    if settings is None:
+        if preset == "quick":
+            hs, ks = [0.0, 1.5, 3.0], [0.4, 0.9]
+        else:
+            hs, ks = [0.0, 1.0, 1.5, 2.0, 3.0], [0.2, 0.4, 0.7, 0.9]
+        settings = [(h, k) for h in hs for k in ks]
+
+    cascade_names = (["jepa_delta", "jepa_delta_noe", "mlp_verifier", "ridge_verifier",
+                      "mlp_delta", "ridge_delta", "consistency", "random"]
+                     + P.EXTERNAL_CASCADES)
+    cascade_rows, router_rows = [], []
+    wlt = {name: dict(win=0, tie=0, loss=0) for name in P.EXTERNAL_CASCADES}
+
+    for h, k in settings:
+        cfg = _cfg(preset, headroom=h, detectability=k, seed=seed)
+        b = P.build_world(cfg)
+        va, te = b["ds"]["val"], b["ds"]["test"]
+        bl = P.fit_baselines(b["ds"]["train"], cfg.n_queries, seed)
+        pol = P.build_policies(b, bl, seed, D.LADDER, cfg.beta)
+        orc = P.oracle_metrics(te, cfg.lam)
+        table, results = P.eval_policy_set(pol, va, te, cfg.lam, oracle=orc,
+                                           keep_results=True)
+        u_j = _marginal(results["jepa_delta"], cfg.lam)
+        aurocs = _escalation_auroc(pol, cascade_names, te, cfg.lam)
+
+        for name in cascade_names:
+            u = _marginal(results[name], cfg.lam)
+            diff, lo, hi = EV.paired_diff_ci(u_j, u, n=2000, seed=seed)
+            s = table[name]
+            cascade_rows.append(dict(
+                h=h, k=k, method=name, label=s.get("label", name),
+                utility=s["utility"], quality=s["quality"], cost=s["cost"],
+                escalation=s["escalation_rate"], auroc=aurocs[name],
+                paired_mean=diff, paired_lo=lo, paired_hi=hi,
+            ))
+            if name in wlt:
+                if diff > 0.005:
+                    wlt[name]["win"] += 1
+                elif diff < -0.005:
+                    wlt[name]["loss"] += 1
+                else:
+                    wlt[name]["tie"] += 1
+
+        routers = P.router_utilities(bl, b["model"], te, cfg.lam, ds_val=va)
+        orc_row = {**orc["router"], "label": P.ROUTER_LABELS["oracle-router"]}
+        om = RE.router_metrics(te["Q"][:, D.LADDER], te, D.LADDER, cfg.lam)
+        orc_row.update(mu=om["mu"], Vr=om["Vr"], Ep=om["Ep"])
+        routers["oracle-router"] = orc_row
+        for name, s in routers.items():
+            router_rows.append(dict(
+                h=h, k=k, method=name, label=s.get("label", name),
+                utility=s["utility"], quality=s["quality"], cost=s["cost"],
+                mu=s.get("mu"), Vr=s.get("Vr"), Ep=s.get("Ep"),
+            ))
+        print(f"  C8 h={h:.1f} k={k:.2f}  jepa={table['jepa_delta']['utility']:.3f} "
+              f"best-ext={max(table[n]['utility'] for n in P.EXTERNAL_CASCADES):.3f} "
+              f"best-router={max(s['utility'] for n, s in routers.items() if n != 'oracle-router'):.3f}",
+              flush=True)
+
+    out = dict(name="C8_benchmarks", preset=preset,
+               settings=[dict(h=h, k=k) for h, k in settings],
+               cascade=cascade_rows, routers=router_rows,
+               win_tie_loss=wlt, seconds=round(time.time() - t0, 1))
+    if verbose:
+        print(f"[C8] {out['seconds']}s  {len(settings)} settings", flush=True)
+    return out
+
+
+# ---------------------------------------------------------------------------
 # driver
 # ---------------------------------------------------------------------------
 ALL = {
     "C1": exp_headline, "C2": exp_phase, "C3": exp_labels, "C4": exp_ladder,
     "C5": exp_onboarding, "C6": exp_latency, "C7": exp_ablation,
+    "C8": exp_benchmarks,
 }
 
 

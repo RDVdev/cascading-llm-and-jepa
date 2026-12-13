@@ -470,7 +470,7 @@ fig.tight_layout(); plt.show()
 # ===========================================================================
 n03 = nb([
     md(r"""
-# 03 · Cascade experiments (C1–C6)
+# 03 · Cascade experiments (C1–C8)
 
 Loads `results/quick.json`, produced by
 
@@ -522,6 +522,16 @@ from IPython.display import Image, display as d2
 d2(Image(os.path.join(NBFIG, "_c1.png")))
 """),
     code("""
+ext = ["frugalgpt", "frugalgpt_mlp", "automix", "automix_nolabel", "mot", "unified"]
+print("published cascade benchmarks:")
+display(t.loc[[k for k in ext if k in t.index],
+             ["label", "utility", "quality", "cost", "escalation_rate"]]
+        .sort_values("utility", ascending=False).round(3))
+if c1.get("paired_by_method"):
+    print("JEPA minus each published cascade (95% paired bootstrap)")
+    display(pd.DataFrame(c1["paired_by_method"]).T.round(3))
+"""),
+    code("""
 print("depth-1 routers (one call, one model):")
 display(pd.DataFrame(c1["routers"]).T.round(3))
 """),
@@ -533,10 +543,18 @@ display(pd.DataFrame(c1["routers"]).T.round(3))
   failed attempts. That is not a bug: it is the structural price of cascading,
   and it is why a cascade is only worth building when the query alone is not
   enough to route.
-* On this setting the JEPA cascade is the best *learned* cascade by point
-  estimate, but the margin over self-consistency is small and its paired
-  bootstrap interval includes zero. The real advantage shows up as label
-  efficiency against a from-scratch Δ model (C3), not as a higher peak here.
+* At this setting JEPA is the best learned cascade by point estimate (0.740 vs
+  AutoMix 0.739 and self-consistency 0.733), but both paired intervals include
+  zero. Across the C8 settings AutoMix is ahead on average; the single C1
+  ordering is not the whole result.
+* The real JEPA advantage is label efficiency against a from-scratch Δ model
+  (C3), not a higher peak here.
+* The **published benchmarks** are the substantive comparison: FrugalGPT
+  (scorer-gated), AutoMix (self-verification), Mixture-of-Thoughts (sample
+  agreement) and Unified cascade routing. They use the same labels, rollout and
+  validation tuning as JEPA. These are faithful *offline analogues* on
+  embeddings, not prompt-level reimplementations; C8 repeats the comparison
+  across world settings and reports win / tie / loss.
 """),
 
     md("## C2 · Phase diagram: when is cascading the right tool at all?"),
@@ -545,9 +563,12 @@ c2 = R["C2"]
 d = pd.DataFrame(c2["cells"])
 piv = d.pivot(index="k", columns="h", values="jepa")
 gain = d.assign(over_best=d.jepa - d.best_baseline,
-                over_cheap=d.jepa - d.cheap)[["h", "k", "over_best", "over_cheap"]]
+                over_external=d.jepa - d.best_external,
+                over_cheap=d.jepa - d.cheap)[
+    ["h", "k", "over_best", "over_external", "over_cheap"]]
 display(piv.round(3))
 display(gain.pivot(index="k", columns="h", values="over_best").round(3))
+display(gain.pivot(index="k", columns="h", values="over_external").round(3))
 """),
     code("""
 from IPython.display import Image, display as d2
@@ -555,31 +576,38 @@ plots.fig_phase(c2, os.path.join(NBFIG, "_c2.png")); d2(Image(os.path.join(NBFIG
 """),
     code("""
 # the central comparison: routing degrades with headroom, cascading holds
-sel = d.groupby("h")[["router_best", "oracle_router", "jepa", "best_baseline", "cheap"]].mean()
+sel = d.groupby("h")[["router_best", "oracle_router", "jepa", "best_baseline",
+                      "best_external", "cheap"]].mean()
 display(sel.round(3))
 print("router loss from h=0 to h=3:",
       f"{sel.loc[0.0,'router_best'] - sel.loc[3.0,'router_best']:.3f}")
 print("cascade loss (JEPA)        :", f"{sel.loc[0.0,'jepa'] - sel.loc[3.0,'jepa']:.3f}")
 print("best-baseline cascade loss :",
       f"{sel.loc[0.0,'best_baseline'] - sel.loc[3.0,'best_baseline']:.3f}")
+print("best-external cascade loss :",
+      f"{sel.loc[0.0,'best_external'] - sel.loc[3.0,'best_external']:.3f}")
 """),
 
     md(r"""
 ### Reading C2
 
 * At **h = 0** the hidden component is zero, so routing and cascading have the
-  same information; JEPA is the best learned policy and the router closes most
-  of its gap.
+  same information. The best router (0.811) therefore beats every cascade, and
+  Unified's router+verifier (0.773) edges JEPA (0.760) among cascades: with a
+  fully informative query there is nothing left for a cascade to discover.
 * As **h** grows, the query stops revealing which model will do well: every
   router loses utility (−0.157 from h=0 to h=3, averaged over κ). A cascade still
   sees the answer, so JEPA degrades less (−0.092). But self-consistency is
-  essentially flat (−0.001): at high h the honest conclusion is that the *extra
+  essentially flat (+0.007): at high h the honest conclusion is that the *extra
   channel* helps relative to routing, not that a learned latent beats the free
   agreement signal.
 * **κ is the binding constraint.** With low detectability the answer is
   uninformative and no embedding-based verifier can help; self-consistency wins
   because it uses a different channel (sample agreement), not because it
   understands the answer.
+* **The published benchmarks behave the same way.** Their best utility by cell
+  is tracked in `best_external`; JEPA's margin over it is not assumed to be
+  positive, and C8 reports the sign directly.
 """),
 
     md("## C3 · Label efficiency (and the sufficiency ablation)"),
@@ -587,7 +615,8 @@ print("best-baseline cascade loss :",
 c3 = R["C3"]
 d = pd.DataFrame(c3["rows"])
 mean = d[d.variant == "recon"].groupby("budget")[
-    ["jepa_delta", "mlp_delta", "ridge_delta", "mlp_verifier", "consistency", "cheap"]].mean()
+    ["jepa_delta", "mlp_delta", "ridge_delta", "mlp_verifier", "consistency",
+     "frugalgpt", "automix", "mot", "unified", "cheap"]].mean()
 display(mean.round(3))
 eff = d.groupby(["variant", "budget"])[["delta_r2", "jepa_delta", "mlp_delta"]].mean()
 display(eff.round(3))
@@ -600,7 +629,8 @@ plots.fig_labels(c3, os.path.join(NBFIG, "_c3.png")); d2(Image(os.path.join(NBFI
 # how many labels does each method need to reach a given utility?
 target = 0.72
 tab = {}
-for name in ("jepa_delta", "mlp_delta", "mlp_verifier", "consistency"):
+for name in ("jepa_delta", "mlp_delta", "mlp_verifier", "consistency",
+             "frugalgpt", "automix", "mot", "unified"):
     sub = d[d.variant == "recon"].groupby("budget")[name].mean()
     ok = sub[sub >= target]
     tab[name] = int(ok.index.min()) if len(ok) else None
@@ -612,8 +642,8 @@ print(f"queries needed to reach utility {target}:", tab)
 c4 = R["C4"]
 d4 = pd.DataFrame(c4["rows"])
 d4["ladder"] = d4["ladder"].apply(lambda x: "→".join(map(str, x)))
-display(d4[["ladder", "jepa", "best_baseline", "router", "oracle_cascade", "oracle_router",
-            "jepa_cost", "jepa_quality", "escalation", "oracle_gap"]].round(3))
+display(d4[["ladder", "jepa", "best_baseline", "best_external", "router", "oracle_cascade",
+            "oracle_router", "jepa_cost", "jepa_quality", "escalation", "oracle_gap"]].round(3))
 """),
     code("""
 from IPython.display import Image, display as d2
@@ -654,6 +684,73 @@ display(d6.pivot(index="mu", columns="policy", values="p95").round(2))
     code("""
 from IPython.display import Image, display as d2
 plots.fig_latency(c6, os.path.join(NBFIG, "_c6.png")); d2(Image(os.path.join(NBFIG, "_c6.png")))
+"""),
+
+    md(r"""
+## C8 · Published cascade and router benchmarks
+
+This is the substantive external comparison. The benchmarks are the offline
+analogues of the published methods:
+
+| benchmark | paper | mechanism here |
+|---|---|---|
+| FrugalGPT | Chen et al., 2023 (arXiv:2305.05176) | answer scorer + tuned escalation threshold |
+| AutoMix | Aggarwal et al., 2023 (arXiv:2310.12963) | meta-verifier on `(q, r, sample dispersion)` |
+| Mixture-of-Thoughts | Yue et al., 2024 (arXiv:2402.07319) | resample-agreement cascade, label-free |
+| Unified cascade routing | Dekoninck et al., 2025 (arXiv:2410.10347) | router-predicted target + verifier, can skip rungs |
+| RouterEval suite | Ling et al., 2025 (arXiv:2503.10657) | linear / MLP / kNN / cluster / A3M / `r_o` routers |
+| HybridLLM | Ding et al., 2024 (arXiv:2404.14618) | binary small-model-sufficient router |
+
+They are **not** prompt-level reimplementations: the repository has embeddings,
+not text, so text-level components (generation prompts, the FrugalGPT scorer
+text, the AutoMix POMDP thresholds, RoBERTa encoders in RouterEval) are replaced
+by their closest faithful analogue. Every method uses the same labelled queries,
+the same rollout, and a validation-tuned operating point.
+"""),
+    code("""
+c8 = R["C8"]
+dc = pd.DataFrame(c8["cascade"])
+display(dc.pivot_table(index=["h", "k"], columns="method", values="utility").round(3))
+print("win / tie / loss (JEPA vs each published cascade, across settings)")
+display(pd.DataFrame(c8["win_tie_loss"]).T)
+ext = ["frugalgpt", "frugalgpt_mlp", "automix", "automix_nolabel", "mot", "unified"]
+display(dc[dc.method.isin(ext)][
+    ["h", "k", "method", "utility", "quality", "cost", "escalation", "auroc",
+     "paired_mean", "paired_lo", "paired_hi"]].round(3))
+"""),
+    code("""
+dr = pd.DataFrame(c8["routers"])
+display(dr.pivot_table(index=["h", "k"], columns="method", values="utility").round(3))
+display(dr[dr.method.isin(["routereval-knn", "routereval-cluster", "routereval-a3m",
+                           "routereval-r_o", "hybridllm", "oracle-router"])][
+    ["h", "k", "method", "utility", "mu", "Vr", "Ep", "cost"]].round(3))
+"""),
+    code("""
+from IPython.display import Image, display as d2
+plots.fig_benchmarks(c8, os.path.join(NBFIG, "_c8.png")); d2(Image(os.path.join(NBFIG, "_c8.png")))
+"""),
+    md(r"""
+### Reading C8
+
+* The win / tie / loss table is the head-to-head result. A tie means the paired
+  bootstrap interval on the utility difference is small (|Δ| ≤ 0.005); it is not
+  evidence that the methods are identical.
+* **AutoMix is the strongest benchmark on average in this world.** Its
+  meta-verifier consumes the sample-dispersion channel, which C1's Δ+energy
+  policy does not, and it has the best mean escalation AUROC in C8. That is a
+  genuine mechanism difference, not an implementation artifact: if the goal is
+  "best cascade here", the published AutoMix recipe is the one to beat, and JEPA
+  is slightly behind its mean across settings even though it is first at the
+  single C1 headline setting.
+* FrugalGPT's scorer *is* the repository's verifier mechanism, so the FrugalGPT
+  rows coincide with the ridge / MLP verifier rows by construction. The value of
+  C8 is the named, fully integrated comparison under one protocol.
+* RouterEval's `mu` is the mean chosen-model quality, `Vr` is its ratio to the
+  best single model, and `Ep` is the softmax routing entropy, exactly as in the
+  upstream scripts. HybridLLM is a router, so it is never counted as a cascade
+  win.
+* The text encoders and generation-level components are the main adaptation gap;
+  see the limitations in notebook 04 and the README.
 """),
 
     md("## C7 · Ablation: is the pretraining objective doing the work?"),
@@ -717,6 +814,18 @@ c5 = R["C5"]; d5 = pd.DataFrame([{**r["r2"], **r["utility"], "n": r["n"]} for r 
 print("onboarding (test R2 of the gain into the new model, and cascade utility)")
 display(d5.round(3))
 """),
+    code("""
+c8 = R["C8"]; d8 = pd.DataFrame(c8["cascade"])
+print("published cascade benchmarks: utility across settings")
+display(d8.pivot_table(index=["h", "k"], columns="method", values="utility").round(3))
+print("win / tie / loss (JEPA vs each benchmark)")
+display(pd.DataFrame(c8["win_tie_loss"]).T)
+dr = pd.DataFrame(c8["routers"])
+print("RouterEval / HybridLLM routers")
+display(dr[dr.method.isin(["routereval-knn", "routereval-cluster", "routereval-a3m",
+                           "routereval-r_o", "hybridllm", "oracle-router"])][
+    ["h", "k", "method", "utility", "mu", "Vr", "Ep"]].round(3))
+"""),
     md(r"""
 ## What the evidence supports
 
@@ -747,12 +856,23 @@ display(d5.round(3))
 6. **Ladder design matters and is measurable.** A 3-rung ladder that skips the
    cheapest rung is competitive with the 4-rung ladder at lower cost, and a
    2-rung [cheap, frontier] ladder is strictly worse (C4).
+7. **The comparison against published cascades is now explicit — and it is
+   not a clean win.** C8 runs FrugalGPT, AutoMix, Mixture-of-Thoughts, Unified
+   cascade routing, the RouterEval router suite and HybridLLM under the same
+   label budget and rollout. JEPA beats FrugalGPT, MoT and Unified on average,
+   but **AutoMix is the strongest cascade on average across settings (0.734 vs
+   0.724)** because its meta-verifier uses the sample-dispersion channel that
+   the Δ+energy policy does not. The sign of every difference is reported as
+   win / tie / loss, not assumed. These are offline analogues on embeddings, not
+   prompt-level reproductions (see threats to validity).
 
 ## What the evidence does *not* support
 
 * **"JEPA beats strong baselines everywhere."** It does not. Self-consistency is
-  a strong, free baseline; at high h and low κ it wins outright. Reporting only
-  the settings where JEPA wins would be dishonest.
+  a strong, free baseline; at high h and low κ it wins outright. Across the C8
+  settings, AutoMix's meta-verifier has both a higher mean utility (0.734 vs
+  0.724) and a higher mean escalation AUROC (0.811 vs 0.793). Reporting only the
+  settings where JEPA wins would be dishonest.
 * **"The router oracle is beatable."** It is not beatable by a prefix cascade in
   this world, by construction: routing skips failed payments. The relevant
   comparison is against *learned* routers and verifiers, and against the
@@ -783,6 +903,13 @@ display(d5.round(3))
   and early stopping but no hyper-parameter search; a well-tuned baseline could
   close the C1 gap. We deliberately did not tune baselines harder than our own
   heads.
+* **Published benchmarks are offline analogues.** FrugalGPT's scorer, AutoMix's
+  self-verification prompts and POMDP thresholds, MoT's reasoning paths, and
+  RouterEval's RoBERTa encoders all operate on text upstream. Here they are
+  ported to the logged `(q, r, Rs, Q)` arrays. The comparison is fair across
+  methods in *this* world, but it is not a reproduction of the published
+  prompt-level numbers. HybridLLM is a router and is reported separately from
+  cascades. A published method winning a cell is reported as such.
 
 ## The obvious next step that this notebook does *not* do
 

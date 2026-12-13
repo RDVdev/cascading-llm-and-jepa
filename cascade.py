@@ -219,11 +219,22 @@ def run_cascade(policy, data, ladder=LADDER, lam=LAM0, mu=0.0, entry=None, lat=N
     active = np.ones(N, bool)
     stages = np.ones(N, np.int32)
 
+    # A policy may expose an absolute next-rung function (used by the unified
+    # cascade-routing baseline, which can skip rungs).  Everything else keeps the
+    # original one-rung-at-a-time behaviour.
+    target_fn = getattr(policy, "target_fn", None)
+
     while active.any():
-        cont = active & (cur < K - 1) & policy.should_continue(q, r, cur, lam, mu)
+        if target_fn is not None:
+            tgt = np.asarray(target_fn(q, r, cur, lam, mu), dtype=np.int32)
+            tgt = np.clip(tgt, cur, K - 1)
+            cont = active & (tgt > cur)
+        else:
+            cont = active & (cur < K - 1) & policy.should_continue(q, r, cur, lam, mu)
+            tgt = np.minimum(cur + 1, K - 1)
         if not cont.any():
             break
-        cur[cont] += 1
+        cur[cont] = tgt[cont]
         choice[cont] = lad[cur[cont]]
         ci = choice[cont]
         r[cont] = R[cont, ci]
@@ -281,9 +292,14 @@ def summarize(res: CascadeResult, data, ladder=LADDER, lam=LAM0, mu=0.0):
     s["futility_rate"] = float((res.quality[esc] <= res.first_quality[esc] + 0.01).mean()) if esc.any() else 0.0
     # missed escalation: stopped, but a later rung would have been much better
     U = Q[:, list(ladder)]
+    # A policy may skip rungs (unified routing), and some ladders are not sorted
+    # (onboarding inserts a new model in the middle), so map the chosen model id
+    # to its position in the ladder instead of assuming `stages - 1` is the rung.
+    pos = {int(m): i for i, m in enumerate(ladder)}
+    rung_idx = np.asarray([pos[int(c)] for c in res.choice])
     best_ahead = np.full(len(Q), -np.inf)
     for j in range(len(ladder)):
-        best_ahead = np.where(j > (res.stages - 1), np.maximum(best_ahead, U[:, j]), best_ahead)
+        best_ahead = np.where(j > rung_idx, np.maximum(best_ahead, U[:, j]), best_ahead)
     stopped = ~esc
     s["missed_rate"] = float((res.quality[stopped] < best_ahead[stopped] - 0.10).mean()) if stopped.any() else 0.0
     s["utility"] = float((res.quality - lam * res.cost - mu * res.latency).mean())

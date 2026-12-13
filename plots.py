@@ -30,6 +30,12 @@ def fig_pareto(r: dict, path: str):
         "mlp_delta": ("#7d3c98", 1.2, None, "MLP delta (raw)"),
         "ridge_delta": ("#d2b4de", 1.2, None, "ridge delta (raw)"),
         "consistency": (C_CONS, 1.6, "^", "self-consistency"),
+        "frugalgpt": ("#16a085", 1.6, "D", "FrugalGPT (ridge)"),
+        "frugalgpt_mlp": ("#48c9b0", 1.2, None, "FrugalGPT (MLP)"),
+        "automix": ("#8e44ad", 1.6, "v", "AutoMix (meta-verifier)"),
+        "automix_nolabel": ("#bb8fce", 1.2, None, "AutoMix (dispersion)"),
+        "mot": ("#d35400", 1.6, "P", "Mixture-of-Thoughts"),
+        "unified": ("#34495e", 1.4, "X", "Unified cascade routing"),
         "random": (C_MUTED, 1.0, None, "random"),
     }
     for name, rows in curves.items():
@@ -119,7 +125,11 @@ def fig_labels(r: dict, path: str):
             ("mlp_delta", "#7d3c98", "MLP delta (raw)"),
             ("ridge_delta", "#d2b4de", "ridge delta (raw)"),
             ("mlp_verifier", C_BASE, "MLP verifier"),
-            ("consistency", C_CONS, "self-consistency")]
+            ("consistency", C_CONS, "self-consistency"),
+            ("frugalgpt", "#16a085", "FrugalGPT (ridge)"),
+            ("automix", "#8e44ad", "AutoMix (meta-verifier)"),
+            ("mot", "#d35400", "Mixture-of-Thoughts"),
+            ("unified", "#34495e", "Unified cascade routing")]
     fig, axes = plt.subplots(1, 2, figsize=(11.4, 3.9))
     for name, col, lab in keep:
         mean, std = [], []
@@ -210,7 +220,8 @@ def fig_onboarding(r: dict, path: str):
 def fig_latency(r: dict, path: str):
     rows = r["rows"]
     mus = r["mus"]
-    names = ["jepa_delta", "jepa_verifier", "mlp_verifier", "consistency", "always-cheap"]
+    names = ["jepa_delta", "jepa_verifier", "mlp_verifier", "consistency",
+             "frugalgpt", "automix", "mot", "unified", "always-cheap"]
     fig, axes = plt.subplots(1, 2, figsize=(10.6, 3.7))
     for nm in names:
         sub = [x for x in rows if x["policy"] == nm]
@@ -279,12 +290,57 @@ def fig_baseline_table(r: dict, path: str):
     plt.close(fig)
 
 
+# ---------------------------------------------------------------------------
+def fig_benchmarks(r: dict, path: str):
+    """C8: JEPA vs published cascades across world settings, and win/tie/loss."""
+    settings = r["settings"]
+    rows = r["cascade"]
+    labels = [f"h={s['h']}\nκ={s['k']}" for s in settings]
+    look = {(x["h"], x["k"], x["method"]): x["utility"] for x in rows}
+    methods = [("jepa_delta", C_JEPA, "JEPA Δ + energy"),
+               ("frugalgpt", "#16a085", "FrugalGPT"),
+               ("automix", "#8e44ad", "AutoMix"),
+               ("mot", "#d35400", "MoT"),
+               ("unified", "#34495e", "Unified"),
+               ("mlp_verifier", C_BASE, "MLP verifier")]
+    fig, axes = plt.subplots(1, 2, figsize=(12.2, 3.9),
+                             gridspec_kw=dict(width_ratios=[1.35, 1]))
+    x = np.arange(len(settings))
+    w = 0.8 / len(methods)
+    for i, (name, col, lab) in enumerate(methods):
+        vals = [look.get((s["h"], s["k"], name), np.nan) for s in settings]
+        axes[0].bar(x + (i - len(methods) / 2 + 0.5) * w, vals, w, color=col, label=lab)
+    axes[0].set_xticks(x)
+    axes[0].set_xticklabels(labels, fontsize=7)
+    axes[0].set_ylabel("utility  $Q-\\lambda c$")
+    axes[0].set_title("published benchmarks vs JEPA")
+    axes[0].legend(fontsize=6.5, ncol=2)
+
+    ext = [k for k in r["win_tie_loss"]]
+    win = [r["win_tie_loss"][k]["win"] for k in ext]
+    tie = [r["win_tie_loss"][k]["tie"] for k in ext]
+    loss = [r["win_tie_loss"][k]["loss"] for k in ext]
+    yy = np.arange(len(ext))
+    axes[1].barh(yy, win, color=C_JEPA, label="JEPA wins")
+    axes[1].barh(yy, tie, left=win, color=C_MUTED, label="tie")
+    axes[1].barh(yy, loss, left=np.array(win) + np.array(tie), color=C_BASE,
+                 label="benchmark wins")
+    axes[1].set_yticks(yy)
+    axes[1].set_yticklabels([k for k in ext], fontsize=7)
+    axes[1].set_xlabel("number of settings")
+    axes[1].set_title("win / tie / loss (JEPA vs benchmark)")
+    axes[1].legend(fontsize=7)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
 ALL = dict(pareto=fig_pareto, phase=fig_phase, labels=fig_labels, ladder=fig_ladder,
            onboarding=fig_onboarding, latency=fig_latency, ablation=fig_ablation,
-           bars=fig_baseline_table)
+           benchmark=fig_benchmarks, bars=fig_baseline_table)
 
 KEYS = dict(C1="pareto", C2="phase", C3="labels", C4="ladder", C5="onboarding",
-            C6="latency", C7="ablation")
+            C6="latency", C7="ablation", C8="benchmark")
 
 
 def make_all(results: dict, outdir: str = "figures"):

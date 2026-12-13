@@ -20,7 +20,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true", help="small presets, for a laptop")
     ap.add_argument("--only", nargs="*", default=None,
-                    help="subset of C1 C2 C3 C4 C5 C6 C7")
+                    help="subset of C1 C2 C3 C4 C5 C6 C7 C8")
     ap.add_argument("--out", default="results", help="output directory")
     ap.add_argument("--figures", action="store_true", help="render figures too")
     ap.add_argument("--name", default=None, help="results file stem")
@@ -47,11 +47,15 @@ def main():
         t = res["C1"]["table"]
         print("\nC1 utility ranking")
         for k in sorted(t, key=lambda k: -t[k]["utility"]):
-            print(f"  {t[k].get('label', k):26s} {t[k]['utility']:.3f}  "
+            print(f"  {t[k].get('label', k):30s} {t[k]['utility']:.3f}  "
                   f"Q={t[k]['quality']:.3f} C={t[k]['cost']:.2f}")
         d = res["C1"]["paired_diff"]
         print(f"\nJEPA minus {res['C1']['paired_vs']}: {d['mean']:+.3f} "
               f"[{d['lo']:+.3f}, {d['hi']:+.3f}] (95% paired bootstrap)")
+    if "C8" in res:
+        print("\nC8 win / tie / loss vs published cascades")
+        for k, v in res["C8"]["win_tie_loss"].items():
+            print(f"  {k:18s} {v['win']:2d} / {v['tie']:2d} / {v['loss']:2d}")
 
 
 if __name__ == "__main__":
