@@ -765,6 +765,53 @@ display(pd.DataFrame(c7["rows"]).round(3))
 from IPython.display import Image, display as d2
 plots.fig_ablation(c7, os.path.join(NBFIG, "_c7.png")); d2(Image(os.path.join(NBFIG, "_c7.png")))
 """),
+
+    md(r"""
+## C9 · Per-category benchmark (factual QA, summarization, coding, maths, creative)
+
+This is the redesigned benchmark block. All methods see the same labelled queries, the same validation split, and the same test split; val/test are stratified so each of the five categories has an equal number of queries. Every method's operating point is tuned **inside that category on validation**, then evaluated once on the category's test queries. The metrics follow the published benchmarking style: utility (same as FrugalGPT/AutoMix performance under cost), mean quality and cost, partial AUC of the val-selected cost-quality frontier, AutoMix-style IBC (incremental benefit per cost) and Δ_IBC, plus paired bootstrap CIs against JEPA. Oracles are upper bounds only.
+"""),
+    code("""
+c9 = R["C9"]
+rows9 = pd.DataFrame(c9["rows"])
+piv = rows9[rows9.method == "jepa_delta"].pivot_table(
+    index="category", columns=["h", "k"], values="utility")
+display(piv.round(3))
+print("query counts per category:", c9["configs"][0]["counts"]["test"])
+print("\\nJEPA utility by category and strongest published cascade:")
+for sr in c9["per_setting"][0]:
+    print(f"  {sr['category']:14s} JEPA={sr['jepa']:.3f}  "
+          f"best={sr['best_external_name']}={sr['best_external']:.3f}")
+"""),
+    code("""
+# Paper-style summary: macro-average utility/quality/cost and paired W/T/L.
+display(pd.DataFrame(c9["aggregate"]).sort_values(["h", "k", "macro_utility"],
+    ascending=[True, True, False]).round(3))
+print("\\nFull category-method table (first setting):")
+sub = rows9[(rows9.h == 1.5) & (rows9.k == 0.9)].copy()
+sub["delta"] = sub.paired_vs_jepa.apply(lambda x: x["mean"] if x else np.nan)
+sub["lo"] = sub.paired_vs_jepa.apply(lambda x: x["lo"] if x else np.nan)
+sub["hi"] = sub.paired_vs_jepa.apply(lambda x: x["hi"] if x else np.nan)
+display(sub[["category", "method", "utility", "quality", "cost", "escalation",
+             "pareto_auc", "ibc", "delta_ibc", "delta", "lo", "hi"]].round(3))
+"""),
+    code("""
+from IPython.display import Image, display as d2
+plots.fig_categories(c9, os.path.join(NBFIG, "_c9.png")); d2(Image(os.path.join(NBFIG, "_c9.png")))
+"""),
+    md("## C10 · Model/configuration comparison (best config selected on validation)"),
+    code("""
+c10 = R["C10"]
+d10 = pd.DataFrame(c10["rows"])
+display(d10[["method", "config", "selected_on", "val_utility", "test_utility",
+             "test_quality", "test_cost", "escalation", "is_best"]].round(3))
+print("Best configuration per method (chosen on validation only):")
+display(d10[d10.is_best].round(3))
+"""),
+    code("""
+from IPython.display import Image, display as d2
+plots.fig_configs(c10, os.path.join(NBFIG, "_c10.png")); d2(Image(os.path.join(NBFIG, "_c10.png")))
+"""),
 ])
 
 
@@ -820,6 +867,41 @@ print("onboarding (test R2 of the gain into the new model, and cascade utility)"
 display(d5.round(3))
 """),
     code("""
+import embedding_walkthrough as EW
+ex = EW.build_example()
+print("category:", ex["category"], "| query dim:", ex["query_vector_dim"],
+      "| response dim:", ex["response_vector_dim"], "| latent dim:", ex["latent_dim"])
+print("query [q0..q7]    :", ex["query_first8"])
+print("response r0[0..7] :", ex["response_first8"])
+print("state z(q,r0)     :", ex["z_current_first8"])
+print("state z(q,r1)     :", ex["z_after_next_first8"])
+print("predicted z_hat   :", ex["z_predicted_first8"])
+print(f"||z_hat-z1||={ex['prediction_error_l2']:.3f}  "
+      f"predicted gain={ex['predicted_gain']:+.3f}  true gain={ex['true_gain']:+.3f}")
+print("top latent dimensions contributing to the delta decision:")
+display(pd.DataFrame(ex["top_contributing_dims"]).round(3))
+"""),
+    md(r"""
+### How to read one JEPA embedding (concrete example)
+
+The eight numbers above are a slice of one 64-dimensional latent `z = E(q, r0)`. The inputs are a 32-dimensional query embedding and a 16-dimensional answer embedding from the cheap rung. `z(q, r0)` is the model's *state* after seeing that answer; `z(q, r1)` is the state after seeing the next rung's answer. The world model predicts the latter from the former plus the learned embedding of the next model: `T(z(q, r0), e_m) -> z_hat`. The L2 error between `z_hat` and `z(q, r1)` is what the energy head learns to anticipate. Downstream, the delta head is linear in `[z, e_m]`, so its weights tell you which latent dimensions drove this exact escalation decision. The reconstruction term in stage 1 keeps the current answer recoverable from `z`, so the vector is not merely a compressed scalar quality score: it retains answer-specific failure evidence the query alone does not carry. Full write-up and the exact values are in the README section "One concrete JEPA embedding".
+"""),
+    code("""
+c9 = R["C9"]; d9 = pd.DataFrame(c9["rows"])
+print("per-category JEPA utility vs best published cascade:")
+for sr in c9["per_setting"][0]:
+    print(f"  {sr['category']:14s} JEPA={sr['jepa']:.3f}  "
+          f"{sr['best_external_name']}={sr['best_external']:.3f}  "
+          f"cheap={sr['cheap']:.3f}")
+print("\\nMacro-average W/T/L against JEPA (positive delta = JEPA better):")
+display(pd.DataFrame(c9["aggregate"]).round(3))
+"""),
+    code("""
+c10 = R["C10"]; d10 = pd.DataFrame(c10["rows"])
+print("best configuration per method (selected on validation):")
+display(d10[d10.is_best][["method", "config", "val_utility", "test_utility"]].round(3))
+"""),
+    code("""
 c8 = R["C8"]; d8 = pd.DataFrame(c8["cascade"])
 print("published cascade benchmarks: utility across settings")
 display(d8.pivot_table(index=["h", "k"], columns="method", values="utility").round(3))
@@ -870,6 +952,8 @@ display(dr[dr.method.isin(["routereval-knn", "routereval-cluster", "routereval-a
    the Δ+energy policy does not. The sign of every difference is reported as
    win / tie / loss, not assumed. These are offline analogues on embeddings, not
    prompt-level reproductions (see threats to validity).
+8. **The category split changes the winner.** C9 tunes each method per category on validation, so categories with a large cheap-model capability gap (factual QA, summarization) have little headroom; the failure-prone categories (coding, maths) are where answer-aware cascades and self-verification matter most. The per-category W/T/L table (not the pooled leaderboard) is the honest place to decide where JEPA works.
+9. **Tuned baselines are allowed to win.** C10 chooses the configuration using validation utility only, then reports test utility. FrugalGPT's ridge strength, AutoMix's meta-verifier width, and the JEPA energy weight all get a small explicit grid. If a tuned published baseline wins a category, it is reported as a win.
 
 ## What the evidence does *not* support
 

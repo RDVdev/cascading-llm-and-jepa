@@ -35,6 +35,50 @@ def matched_gain(curve, ref, budget: float) -> float:
     return quality_at_cost(curve, budget) - quality_at_cost(ref, budget)
 
 
+def incremental_benefit_per_cost(curve, cheap_quality: float, cheap_cost: float,
+                                 strong_quality: float, strong_cost: float) -> float:
+    """AutoMix's IBC: (P_M - P_SLM) / (C_M - C_SLM)."""
+    c = cost_at_quality(curve, strong_quality)
+    q = quality_at_cost(curve, strong_cost)
+    den = strong_cost - cheap_cost
+    return float((q - cheap_quality) / den) if den > 0 else float("nan")
+
+
+def delta_ibc(ibc: float, baseline_ibc: float) -> float:
+    """AutoMix's Δ_IBC (%) lift over the baseline small->large slope."""
+    if not np.isfinite(ibc) or not np.isfinite(baseline_ibc) or abs(baseline_ibc) < 1e-12:
+        return float("nan")
+    return float(100.0 * (ibc - baseline_ibc) / baseline_ibc)
+
+
+def cost_to_match(curve, target_quality: float) -> float:
+    """FrugalGPT-style headline: cheapest cost needed to reach a quality target."""
+    return cost_at_quality(curve, target_quality)
+
+
+def quality_at_budget(curve, budget: float) -> float:
+    """FrugalGPT-style headline: best quality obtainable under a cost budget."""
+    return quality_at_cost(curve, budget)
+
+
+def pareto_auc(curve, c_lo: float | None = None, c_hi: float | None = None,
+               n: int = 101) -> float:
+    """Area under the cost-quality frontier, normalised by the cost span.
+
+    This is the chart-area summary used in the AutoMix/FrugalGPT style cost-quality
+    plots: higher means more quality for the same money. `curve` has rows
+    (cost, quality[, bias]) and is assumed to be VAL-selected.
+    """
+    uc, uq = _envelope(curve)
+    lo = float(uc.min()) if c_lo is None else float(c_lo)
+    hi = float(uc.max()) if c_hi is None else float(c_hi)
+    if hi <= lo:
+        return float("nan")
+    grid = np.linspace(lo, hi, n)
+    q = np.interp(grid, uc, uq)
+    return float(np.trapezoid(q, grid) / (hi - lo))
+
+
 def area_under_curve(curve, q_lo=0.0, q_hi=1.0, n=101) -> float:
     """Normalised area under the cost-quality envelope (higher is better)."""
     uc, uq = _envelope(curve)

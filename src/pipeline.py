@@ -290,16 +290,26 @@ def util(res: C.CascadeResult, lam: float, mu: float) -> float:
 
 
 def tune(policy: C.Policy, ds_val: dict, lam: float, mu: float = 0.0,
-         ladder=LADDER) -> tuple[float, dict]:
-    """Pick the validation-optimal bias; return (bias, val_summary)."""
+         ladder=LADDER, return_curve: bool = False):
+    """Pick the validation-optimal bias; return (bias, val_summary[, val_curve]).
+
+    The optional curve is the full validation cost-quality sweep. It is the same
+    object used for Pareto plots and for FrugalGPT/AutoMix-style chart metrics;
+    keeping it here guarantees those metrics see validation data only.
+    """
     _bind(policy, ds_val)
     best_b, best_u, best_res = 0.0, -np.inf, None
+    curve = []
     for b in bias_grid(policy, ds_val, lam, mu, ladder=ladder):
         res = C.run_cascade(policy.with_bias(float(b)), ds_val, ladder, lam, mu)
         u = util(res, lam, mu)
+        curve.append((float(res.cost.mean()), float(res.quality.mean()), float(b), u))
         if u > best_u:
             best_b, best_u, best_res = float(b), u, res
-    return best_b, C.summarize(best_res, ds_val, ladder, lam, mu)
+    summary = C.summarize(best_res, ds_val, ladder, lam, mu)
+    if return_curve:
+        return best_b, summary, np.asarray(curve)
+    return best_b, summary
 
 
 def tuned_result(policy: C.Policy, ds_val: dict, ds_test: dict, lam: float,

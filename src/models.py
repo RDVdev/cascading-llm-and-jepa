@@ -170,6 +170,15 @@ class CascadeWorldModel:
         z = _batch(self.state(q, r))
         return np.asarray(_goal_j(self.P["goal"], z))
 
+    def reconstruct(self, q, r):
+        """Decode the current answer from its latent state (for walkthroughs).
+
+        This is the stage-1 sufficiency decoder: if `z` can rebuild `r`, the
+        latent state carries answer-specific information the query alone lacks.
+        """
+        z = _batch(self.state(q, r))
+        return np.asarray(state_recon(self.P["rec"], jnp.asarray(z)))
+
     def distance(self, q, r):
         """Latent disagreement between the current answer and the predicted final answer."""
         z = self.state(q, r)

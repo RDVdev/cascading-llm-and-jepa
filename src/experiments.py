@@ -558,12 +558,139 @@ def exp_benchmarks(preset="quick", seed=0, verbose=True, settings=None) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# C9 category-aware benchmark (paper-style metrics)
+# ---------------------------------------------------------------------------
+def exp_categories(preset="quick", seed=0, verbose=True, settings=None) -> dict:
+    """C9: category-split benchmark with FrugalGPT/AutoMix-style chart metrics."""
+    t0 = time.time()
+    import benchmark as BM
+    if settings is None:
+        settings = [(1.5, 0.9)] if preset == "quick" else [(0.0, 0.4), (1.5, 0.9), (3.0, 0.4)]
+    out = BM.run_category_benchmark(preset=preset, seed=seed, settings=settings,
+                                    verbose=verbose)
+    out["aggregate"] = BM.aggregate_categories(out)
+    out["headline"] = BM.headline_metrics(out)
+    out["seconds"] = round(time.time() - t0, 1)
+    if verbose:
+        print(f"[C9] {out['seconds']}s  {len(out['rows'])} category-method rows", flush=True)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# C10 tuned model/configuration comparison
+# ---------------------------------------------------------------------------
+def exp_configurations(preset="quick", h=1.5, k=0.9, seed=0, verbose=True) -> dict:
+    """C10: small explicit hyper-parameter/config grid per method.
+
+    Each configuration is selected on VAL utility (never TEST), then evaluated
+    once on TEST. The JEPA representation is compared against the *best-tuned*
+    version of the raw-feature baselines, not just their defaults.
+    """
+    t0 = time.time()
+    cfg = _cfg(preset, headroom=h, detectability=k, seed=seed)
+    b = P.build_world(cfg)
+    tr, va, te = b["ds"]["train"], b["ds"]["val"], b["ds"]["test"]
+    bl = P.fit_baselines(tr, cfg.n_queries, seed)
+    K = len(D.LADDER)
+    qrows = T.build_quality_rows(tr["q"], tr["R"], tr["Q"], D.LADDER)
+
+    configs = {
+        "JEPA delta + energy": [("beta=0.00", False, 0.00), ("beta=0.02", True, 0.02),
+                                ("beta=0.05", True, 0.05), ("beta=0.10", True, 0.10)],
+        "ridge verifier": [("alpha=0.3", 0.3), ("alpha=1.0", 1.0), ("alpha=3.0", 3.0)],
+        "MLP verifier": [("hid=64", 64), ("hid=128", 128), ("hid=256", 256)],
+        "FrugalGPT": [("ridge-alpha=0.3", "ridge", 0.3), ("ridge-alpha=1.0", "ridge", 1.0),
+                      ("ridge-alpha=3.0", "ridge", 3.0),
+                      ("mlp-hid=128", "mlp", None), ("mlp-hid=256", "mlp", 256)],
+        "AutoMix": [("meta-hid=64", "meta", 64), ("meta-hid=128", "meta", 128),
+                    ("meta-hid=256", "meta", 256), ("dispersion-only", "label_free")],
+        "MoE-style routing": [("cluster-k=3", 3), ("cluster-k=5", 5)],
+    }
+    rows = []
+    for method, grid in configs.items():
+        for label, *args in grid:
+            if method.startswith("JEPA"):
+                use_energy, beta = args
+                pol = C.ScoredPolicy(
+                    P.jepa_delta_score(b["model"], D.LADDER, use_energy, beta),
+                    "jepa-config")
+            elif method == "ridge verifier":
+                mdl = B.RidgeVerifier(alpha=args[0]).fit(qrows["q"], qrows["r"], qrows["y"])
+                pol = C.ScoredPolicy(P.raw_verifier_score(mdl), "ridge-config")
+            elif method == "MLP verifier":
+                hid = int(args[0])
+                mdl = B.MLPVerifier(D.D_Q, D.D_R, hid=hid, seed=seed).fit(
+                    qrows["q"], qrows["r"], qrows["y"], steps=700)
+                pol = C.ScoredPolicy(P.raw_verifier_score(mdl), "mlp-config")
+            elif method == "FrugalGPT":
+                kind, alpha = args
+                if kind == "mlp":
+                    hid = int(alpha or 128)
+                    mdl = XB.FrugalGPT("mlp", D.D_Q, D.D_R, hid=hid, seed=seed).fit(
+                        qrows["q"], qrows["r"], qrows["y"], steps=700)
+                else:
+                    mdl = XB.FrugalGPT("ridge", D.D_Q, D.D_R, alpha=float(alpha)).fit(
+                        qrows["q"], qrows["r"], qrows["y"])
+                pol = C.ScoredPolicy(XB.frugalgpt_score(mdl), "frugal-config")
+            elif method == "AutoMix":
+                if args[0] == "meta":
+                    hid = int(args[1])
+                    mdl = XB.AutoMix(D.D_Q, D.D_R, hid=hid, seed=seed).fit(
+                        tr, D.LADDER, steps=700, seed=seed)
+                    pol = XB.AutoMixPolicy(mdl, D.LADDER)
+                else:
+                    pol = XB.AutoMixPolicy(None, D.LADDER, label_free=True)
+            else:  # cluster router treated as a depth-1 configuration probe
+                mdl = RE.ClusterRouter(n_clusters=int(args[0]), seed=seed).fit(
+                    tr["q"], tr["Q"][:, D.LADDER])
+                qh = mdl.predict(te["q"])
+                met = RE.router_metrics(qh, te, D.LADDER, cfg.lam)
+                rows.append(dict(method=method, config=label, selected_on="n/a (router)",
+                                 test_utility=_f(met["utility"]), test_quality=_f(met["quality"]),
+                                 test_cost=_f(met["cost"]), val_utility=None,
+                                 is_best=False, note="depth-1 router; reported separately"))
+                continue
+
+            bias, vs = P.tune(pol, va, cfg.lam, cfg.mu, D.LADDER)
+            res, _, _ = P.tuned_result(pol, va, te, cfg.lam, cfg.mu, D.LADDER)
+            s = C.summarize(res, te, D.LADDER, cfg.lam, cfg.mu)
+            rows.append(dict(method=method, config=label, selected_on=f"val bias={bias:.4g}",
+                             val_utility=_f(vs["utility"]), test_utility=_f(s["utility"]),
+                             test_quality=_f(s["quality"]), test_cost=_f(s["cost"]),
+                             test_latency=_f(s["latency"]),
+                             escalation=_f(s["escalation_rate"]), is_best=False, note=""))
+
+        best = max((r for r in rows if r["method"] == method and r["val_utility"] is not None),
+                   key=lambda r: r["val_utility"], default=None)
+        if best is not None:
+            best["is_best"] = True
+
+    out = dict(name="C10_configs", preset=preset, h=h, k=k, seed=seed, rows=rows,
+               seconds=round(time.time() - t0, 1))
+    if verbose:
+        print(f"[C10] {out['seconds']}s  best-by-val: "
+              + ", ".join(f"{m}={next(r['config'] for r in rows if r['method']==m and r['is_best'])}"
+                          for m in configs if any(r["method"] == m and r["is_best"] for r in rows)),
+              flush=True)
+    return out
+
+
+def _f(x):
+    if isinstance(x, (np.floating, float)):
+        x = float(x)
+        return x if np.isfinite(x) else None
+    if isinstance(x, np.integer):
+        return int(x)
+    return x
+
+
+# ---------------------------------------------------------------------------
 # driver
 # ---------------------------------------------------------------------------
 ALL = {
     "C1": exp_headline, "C2": exp_phase, "C3": exp_labels, "C4": exp_ladder,
     "C5": exp_onboarding, "C6": exp_latency, "C7": exp_ablation,
-    "C8": exp_benchmarks,
+    "C8": exp_benchmarks, "C9": exp_categories, "C10": exp_configurations,
 }
 
 

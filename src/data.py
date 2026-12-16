@@ -49,6 +49,13 @@ import numpy as np
 # world constants
 # ---------------------------------------------------------------------------
 TASKS = ["factual_qa", "summarization", "code", "math", "creative"]
+TASK_LABELS = {
+    "factual_qa": "Factual QA",
+    "summarization": "Summarization",
+    "code": "Coding",
+    "math": "Maths",
+    "creative": "Creative",
+}
 
 MODEL_NAMES = [
     "small-8B",         # 0  cheap rung
@@ -58,9 +65,12 @@ MODEL_NAMES = [
     "code-specialist",  # 4  held out for onboarding
 ]
 
+# Relative $/call and seconds/call (synthetic but explicit). Reported with every benchmark.
 COSTS = np.array([1.0, 4.0, 8.0, 16.0, 6.0], dtype=np.float32)      # relative $ per call
 LATENCIES = np.array([0.35, 0.80, 1.40, 2.60, 1.10], dtype=np.float32)  # seconds per call
 
+# Capability matrix CAP[model, task]. This is the "model configuration/profile" the
+# synthetic world uses; real deployments would replace this with logged model scores.
 #                        fact  summ  code  math  creative
 CAP = np.array([
     [0.88, 0.78, 0.25, 0.15, 0.58],   # small: cheap, weak on code/math
@@ -130,12 +140,22 @@ class World:
         self.w_shared = _unit(rng.normal(size=D_IDIO))    # shared trap direction
 
 
-def generate(world: World, n: int, seed: int, cfg: WorldConfig | None = None) -> dict:
-    """Simulate n queries, each answered by every model (as in RouterBench logs)."""
+def generate(world: World, n: int, seed: int, cfg: WorldConfig | None = None,
+              stratify_tasks: bool = False) -> dict:
+    """Simulate n queries, each answered by every model (as in RouterBench logs).
+
+    `stratify_tasks=True` makes task counts as even as possible (used for test/val
+    splits so per-category metrics are stable and comparable).
+    """
     cfg = cfg or WorldConfig()
     rng = np.random.default_rng(seed)
 
-    task = rng.integers(0, len(TASKS), n)
+    if stratify_tasks:
+        base = np.arange(n) % len(TASKS)
+        rng.shuffle(base)
+        task = base.astype(np.int64)
+    else:
+        task = rng.integers(0, len(TASKS), n)
     d = rng.uniform(0.1, 0.9, n)
     u = rng.normal(size=(n, D_IDIO))            # hidden, NOT visible in q
     g = rng.normal(size=n)                      # shared failure factor, hidden
@@ -180,7 +200,7 @@ def generate(world: World, n: int, seed: int, cfg: WorldConfig | None = None) ->
     return dict(
         q=q.astype(np.float32), Q=Q.astype(np.float32), R=R.astype(np.float32),
         Rs=Rs.astype(np.float32), lat=lat.astype(np.float32),
-        task=task, d=d.astype(np.float32), u=u.astype(np.float32), g=g.astype(np.float32),
+        task=task.astype(np.int64), d=d.astype(np.float32), u=u.astype(np.float32), g=g.astype(np.float32),
         logit=logit.astype(np.float32), logit_sh=logit_sh.astype(np.float32),
         logit_id=logit_id.astype(np.float32),
     )
@@ -204,14 +224,65 @@ def standardize(train: dict, *others: dict, d_r: int = D_R):
 
 def make_datasets(cfg: WorldConfig | None = None, n_train: int = 3000, n_val: int = 1500,
                   n_test: int = 3000, seed: int = 0) -> dict:
-    """Generate train / val / test from the same world structure."""
+    """Generate train / val / test from the same world structure.
+
+    Val/test are task-stratified so every one of the five reported categories has
+    enough queries for paired CIs; train is sampled naturally.
+    """
     cfg = cfg or WorldConfig()
     world = World(seed=cfg.seed)
-    tr = generate(world, n_train, seed * 1000 + 1, cfg)
-    va = generate(world, n_val, seed * 1000 + 2, cfg)
-    te = generate(world, n_test, seed * 1000 + 3, cfg)
+    tr = generate(world, n_train, seed * 1000 + 1, cfg, stratify_tasks=False)
+    va = generate(world, n_val, seed * 1000 + 2, cfg, stratify_tasks=True)
+    te = generate(world, n_test, seed * 1000 + 3, cfg, stratify_tasks=True)
     tr, va, te = standardize(tr, va, te)
     return dict(train=tr, val=va, test=te, cfg=cfg, world=world)
+
+
+def task_name(task_id: int) -> str:
+    """Map an integer task id to the reporting category name."""
+    return TASKS[int(task_id)]
+
+
+def category_counts(ds: dict) -> dict:
+    """Per-split query counts for the five reported categories."""
+    return {
+        split: {TASK_LABELS[t]: int((ds[split]["task"] == i).sum())
+                for i, t in enumerate(TASKS)}
+        for split in ("train", "val", "test") if split in ds
+    }
+
+
+def slice_by_task(ds: dict, task_id: int) -> dict:
+    """Return a view of one split's arrays restricted to one task category."""
+    mask = np.asarray(ds["task"]) == int(task_id)
+    out = {}
+    for k, v in ds.items():
+        if isinstance(v, np.ndarray) and v.ndim and v.shape[0] == len(mask):
+            out[k] = v[mask]
+        else:
+            out[k] = v
+    out["task"] = np.full(int(mask.sum()), int(task_id), dtype=np.int64)
+    return out
+
+
+def description() -> dict:
+    """Static model/configuration manifest for the README and results JSON."""
+    return dict(
+        tasks=[dict(id=i, name=TASKS[i], label=TASK_LABELS[TASKS[i]],
+                    capability=[float(x) for x in CAP[:, i]])
+               for i in range(len(TASKS))],
+        ladder=[dict(id=int(m), name=MODEL_NAMES[int(m)],
+                     cost=float(COSTS[int(m)]), latency=float(LATENCIES[int(m)]),
+                     capabilities={TASK_LABELS[TASKS[t]]: float(CAP[int(m), t])
+                                   for t in range(len(TASKS))})
+                for m in LADDER],
+        held_out=dict(id=int(SPECIALIST), name=MODEL_NAMES[int(SPECIALIST)],
+                      cost=float(COSTS[int(SPECIALIST)]),
+                      latency=float(LATENCIES[int(SPECIALIST)])),
+        utility="Q - lambda * cost - mu * latency",
+        headroom="hidden per-(query,model) quality variation invisible to the query router",
+        detectability="how much of that hidden variation leaks into the answer embedding",
+    )
 
 
 # ---------------------------------------------------------------------------

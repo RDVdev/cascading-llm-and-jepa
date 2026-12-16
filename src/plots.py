@@ -6,6 +6,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+import data as D
+
 plt.rcParams.update({"figure.dpi": 130, "font.size": 9, "axes.grid": True,
                      "grid.alpha": 0.25, "axes.spines.top": False,
                      "axes.spines.right": False})
@@ -335,12 +337,90 @@ def fig_benchmarks(r: dict, path: str):
     plt.close(fig)
 
 
+def fig_categories(r: dict, path: str):
+    """C9: per-category utility, paired wins, and cost-quality AUC."""
+    rows = [x for x in r["rows"] if x["category"] in
+            ("Factual QA", "Summarization", "Coding", "Maths", "Creative")]
+    cats = [D.TASK_LABELS[c] for c in D.TASKS]
+    methods = ["jepa_delta", "automix", "frugalgpt", "mot", "unified",
+               "consistency", "always-cheap"]
+    fig, axes = plt.subplots(1, 2, figsize=(12.6, 4.2),
+                             gridspec_kw=dict(width_ratios=[1.3, 1]))
+    x = np.arange(len(cats))
+    w = 0.8 / len(methods)
+    colors = [C_JEPA, "#8e44ad", "#16a085", "#d35400", "#34495e", C_CONS, C_MUTED]
+    for i, (name, col) in enumerate(zip(methods, colors)):
+        vals = []
+        for cat in cats:
+            match = [z for z in rows if z["category"] == cat and z["method"] == name
+                     and z["h"] == 1.5 and z["k"] == 0.9]
+            vals.append(match[0]["utility"] if match else np.nan)
+        axes[0].bar(x + (i - len(methods) / 2 + 0.5) * w, vals, w,
+                    color=col, label=name)
+    axes[0].set_xticks(x)
+    axes[0].set_xticklabels(cats, fontsize=8)
+    axes[0].set_ylabel("utility  $Q-\\lambda c$")
+    axes[0].set_title("per-task-category utility (h=1.5, k=0.9)")
+    axes[0].legend(fontsize=6.5, ncol=2)
+
+    sub = [z for z in rows if z["h"] == 1.5 and z["k"] == 0.9
+           and z["paired_vs_jepa"] is not None]
+    ext = sorted({z["method"] for z in sub if z["method"] not in ("jepa_delta",)})
+    wins = [sum(1 for z in sub if z["method"] == m and z["paired_vs_jepa"]["mean"] > 0.005)
+            for m in ext]
+    losses = [sum(1 for z in sub if z["method"] == m and z["paired_vs_jepa"]["mean"] < -0.005)
+              for m in ext]
+    ties = [5 - a - b for a, b in zip(wins, losses)]
+    yy = np.arange(len(ext))
+    axes[1].barh(yy, wins, color=C_JEPA, label="JEPA wins")
+    axes[1].barh(yy, ties, left=wins, color=C_MUTED, label="tie")
+    axes[1].barh(yy, losses, left=np.array(wins) + np.array(ties), color=C_BASE,
+                 label="benchmark wins")
+    axes[1].set_yticks(yy)
+    axes[1].set_yticklabels(ext, fontsize=7)
+    axes[1].set_xlabel("number of task categories")
+    axes[1].set_title("JEPA vs method (paired by category)")
+    axes[1].legend(fontsize=7)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def fig_configs(r: dict, path: str):
+    """C10: default vs best-VAL configuration, test utility."""
+    rows = r["rows"]
+    methods = []
+    for z in rows:
+        if z["method"] not in methods:
+            methods.append(z["method"])
+    x = np.arange(len(methods))
+    best = [next((z for z in rows if z["method"] == m and z.get("is_best")), None)
+            for m in methods]
+    first = [next((z for z in rows if z["method"] == m), None) for m in methods]
+    fig, ax = plt.subplots(figsize=(7.6, 3.8))
+    w = 0.38
+    ax.bar(x - w / 2, [z["test_utility"] if z else np.nan for z in first], w,
+           color=C_MUTED, label="first/default config")
+    ax.bar(x + w / 2, [z["test_utility"] if z else np.nan for z in best], w,
+           color=C_JEPA, label="best on validation")
+    ax.set_xticks(x)
+    ax.set_xticklabels(methods, fontsize=7, rotation=15, ha="right")
+    ax.set_ylabel("test utility")
+    ax.set_title("model/configuration comparison (selected on validation only)")
+    ax.legend(fontsize=7)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
 ALL = dict(pareto=fig_pareto, phase=fig_phase, labels=fig_labels, ladder=fig_ladder,
            onboarding=fig_onboarding, latency=fig_latency, ablation=fig_ablation,
-           benchmark=fig_benchmarks, bars=fig_baseline_table)
+           benchmark=fig_benchmarks, bars=fig_baseline_table,
+           categories=fig_categories, configs=fig_configs)
 
 KEYS = dict(C1="pareto", C2="phase", C3="labels", C4="ladder", C5="onboarding",
-            C6="latency", C7="ablation", C8="benchmark")
+            C6="latency", C7="ablation", C8="benchmark", C9="categories",
+            C10="configs")
 
 
 def make_all(results: dict, outdir: str = "figures"):
