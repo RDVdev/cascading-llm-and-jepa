@@ -13,10 +13,14 @@ pip install -r requirements.txt
 python src/run_aiq.py
 ```
 
+Or run `notebooks/combined_src.ipynb`, which contains every `src/` file as one
+cell per file and displays the AIQ tables and the Pareto figure inline.
+
 `--data` selects a different RouterBench pickle, `--llm gpt-3.5-turbo-1106`
 swaps the strong model, `--epochs` changes JEPA pretraining, and `--quick`
-runs on the first 600 rows for a smoke test. All data and router checkpoints
-are already vendored under `data/`, so the run is fully offline.
+runs on the first 600 rows for a smoke test. The large data files and router
+checkpoints live in `data/` locally and are gitignored; place them there before
+running (see Setup). Once present, the run is fully offline.
 
 ## Outputs (the only two results)
 
@@ -29,7 +33,7 @@ are already vendored under `data/`, so the run is fully offline.
 
 ## Setup
 
-- **Data:** `data/routerbench_5shot.pkl` (Hugging Face `withmartian/routerbench`),
+- **Data (local, gitignored):** `data/routerbench_5shot.pkl` (Hugging Face `withmartian/routerbench`),
   filtered to `eval_name` beginning `grade-school-math` → 7,450 rows. The
   0-shot and 5-shot files have identical GSM8K rows; the 5-shot file is used to
   match the paper's reported setting.
@@ -42,7 +46,7 @@ are already vendored under `data/`, so the run is fully offline.
   as a cross-check: in this file GPT-4 matches exactly (no 10× issue), Mistral
   is understated ~1.16× because RouterBench counts its tokens with GPT's
   tokenizer.
-- **RouteLLM:** the official `bert_gpt4_augmented` router (vendored locally)
+- **RouteLLM:** the official `bert_gpt4_augmented` router (local checkpoint, gitignored)
   scores each prompt; thresholds `0.0 … 1.0` in 0.05 steps choose GPT-4 vs
   Mistral. Route to the LLM if win-rate ≥ threshold.
 - **JEPA:** the original `models.py` + `train_jepa.py` are kept unchanged.
