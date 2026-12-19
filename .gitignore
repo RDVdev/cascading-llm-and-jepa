@@ -8,6 +8,9 @@ __pycache__/
 venv/
 env/
 
+# Local data and checkpoints (too large to commit; download/generate locally)
+data/
+
 # Jupyter
 .ipynb_checkpoints/
 
