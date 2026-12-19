@@ -50,10 +50,11 @@ def build_escalation_scores(d, epochs=12, bs=512, n_folds=5, seed=0, verbose=Fal
     R = np.stack([r0, r1], 1).astype(np.float32)           # (N, 2, d_r)
     Q = np.stack([d["q_slm"], d["q_llm"]], 1).astype(np.float32)
 
-    model = Mo.CascadeWorldModel(n_models=2, d_q=q.shape[1], d_r=R.shape[-1],
-                                 d_lat=64, d_emb=16, seed=seed)
+    # Stage 1 is self-supervised (no correctness labels), so it may use all rows.
+    base = Mo.CascadeWorldModel(n_models=2, d_q=q.shape[1], d_r=R.shape[-1],
+                                d_lat=64, d_emb=16, seed=seed)
 
-    hist = T.stage1_pretrain(model, q, R, LADDER, epochs=epochs, bs=bs,
+    hist = T.stage1_pretrain(base, q, R, LADDER, epochs=epochs, bs=bs,
                              lr=2e-3, seed=seed, verbose=verbose)
     if verbose:
         print(f"  stage-1 final loss {hist['loss'][-1]:.4f}")
@@ -61,17 +62,25 @@ def build_escalation_scores(d, epochs=12, bs=512, n_folds=5, seed=0, verbose=Fal
     delta_oof = np.full(len(q), np.nan)
     folds = KFold(n_splits=n_folds, shuffle=True, random_state=seed)
     for k, (tr, te) in enumerate(folds.split(q)):
-        T.fit_quality_head(model, q[tr], R[tr], Q[tr], LADDER,
+        # Fresh prediction heads per fold: copy the pretrained backbone, but do not
+        # carry fitted head weights across folds (which would leak held-out labels).
+        fold_model = Mo.CascadeWorldModel(n_models=2, d_q=q.shape[1], d_r=R.shape[-1],
+                                          d_lat=64, d_emb=16, seed=seed)
+        for key in ("state", "tgt", "emb", "trans", "goal", "rec", "eh", "route"):
+            fold_model.P[key] = base.P[key]
+        T.fit_quality_head(fold_model, q[tr], R[tr], Q[tr], LADDER,
                            steps=650, lr=3e-3, seed=seed + k)
-        T.fit_delta_head(model, q[tr], R[tr], Q[tr], LADDER,
+        T.fit_delta_head(fold_model, q[tr], R[tr], Q[tr], LADDER,
                          steps=650, lr=3e-3, seed=seed + k)
-        delta_oof[te] = model.delta(q[te], R[te, 0, :], 1)
+        delta_oof[te] = fold_model.delta(q[te], R[te, 0, :], 1)
 
     if not np.isfinite(delta_oof).all():
         raise RuntimeError("JEPA cross-fitting produced non-finite scores")
 
     # Empirical CDF -> a threshold in [0, 1] with the same meaning as RouteLLM's.
-    scores = rankdata(delta_oof, method="average") / len(delta_oof)
+    # Use (n+1) so scores lie in (0, 1), making threshold=1.0 escalate none and
+    # threshold=0.0 escalate all (consistent with RouteLLM's >= threshold rule).
+    scores = rankdata(delta_oof, method="average") / (len(delta_oof) + 1)
     info = dict(stage1_loss=float(hist["loss"][-1]), d_text=q.shape[1],
                 epochs=epochs, n_folds=n_folds)
     return scores, info

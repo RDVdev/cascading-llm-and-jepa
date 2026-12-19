@@ -35,8 +35,10 @@ PRICES = {
 GPT_MODELS = (LLM, ALT_LLM)
 
 HERE = os.path.dirname(__file__)
-DEFAULT_DATA = os.path.join(HERE, "..", "data", "routerbench_5shot.pkl")
-MISTRAL_TOK = os.path.join(HERE, "..", "data", "mistral_tokenizer.model.v1")
+DATA_DIR = os.path.join(HERE, "..", "data")
+DEFAULT_DATA = os.path.join(DATA_DIR, "routerbench_5shot.pkl")
+FALLBACK_DATA = os.path.join(DATA_DIR, "routerbench_0shot.pkl")
+MISTRAL_TOK = os.path.join(DATA_DIR, "mistral_tokenizer.model.v1")
 
 
 def as_list(x):
@@ -87,7 +89,18 @@ class TokenCounters:
 
 def load_gsm8k(path=DEFAULT_DATA, llm=LLM, n=None):
     """Return a dict of aligned numpy arrays for the GSM8K rows only."""
+    requested = path
     path = os.path.abspath(path)
+    if not os.path.exists(path) and os.path.abspath(requested) == os.path.abspath(DEFAULT_DATA) and os.path.exists(FALLBACK_DATA):
+        # The full 5-shot RouterBench file is large and may be stored locally only.
+        # Fall back to the 0-shot file when present so a fresh clone can still run.
+        print(f"NOTE: {os.path.basename(DEFAULT_DATA)} not found; using {os.path.basename(FALLBACK_DATA)} instead.")
+        path = os.path.abspath(FALLBACK_DATA)
+    if not os.path.exists(path):
+        raise FileNotFoundError(
+            f"RouterBench dataset not found at {path}. "
+            f"Place routerbench_5shot.pkl (preferred) or routerbench_0shot.pkl in {os.path.abspath(DATA_DIR)}."
+        )
     df = pd.read_pickle(path)
     g = df[df["eval_name"].astype(str).str.startswith("grade-school-math")]
     g = g.reset_index(drop=True)

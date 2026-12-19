@@ -1,0 +1,7 @@
+dataset: C:\Users\devan\OneDrive - Research.iiit.ac.in - IIIT Hyderabad\Desktop\research\supply chain research\cascading-llm-and-jepa\data\routerbench_5shot.pkl  (eval_name starts with 'grade-school-math')
+rows: 600   SLM: mistralai/mistral-7b-chat   LLM: gpt-4-1106-preview
+accuracy convention: mean fractional grader score (RouterBench)
+mean accuracy: SLM 0.4163  LLM 0.6592
+mean recomputed $/query: SLM 0.000106  LLM 0.008458
+cost cross-check (recomputed / stored): SLM 1.16x  LLM 1.00x  (1.0 = no 10x scaling issue in this file)
+label overlap: both correct 220, SLM correct & LLM wrong 2, SLM wrong & LLM correct 351
