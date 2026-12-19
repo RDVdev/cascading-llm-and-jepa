@@ -1,14 +1,19 @@
-# CPU-only.  Tested on Python 3.12 with the versions below; newer versions are
-# likely fine, but the notebooks were executed with exactly these.
+# CPU-only stack for the RouterBench GSM8K / JEPA-vs-RouteLLM experiment.
+# Tested on Python 3.12 with the versions below.
 jax==0.12.0.1
 jaxlib==0.12.0.1
-numpy==2.5.4
+numpy==2.3.5
 pandas==3.1.0
-scikit-learn==1.9.0
+scikit-learn==1.9.1
+scipy==1.17.1
 matplotlib==3.11.2
 
-# notebook tooling (pip install jupyter is not required)
-nbformat==5.10.4
-nbconvert==7.16.6
-ipykernel==6.29.5
-jupyter_client==8.6.3
+# tokenizers: Mistral's own SentencePiece for the SLM, cl100k_base for GPT models
+mistral-common==1.13.1
+sentencepiece==0.2.3
+tiktoken==0.14.0
+
+# RouteLLM BERT router (its checkpoints are vendored under data/bert_gpt4_augmented/)
+routellm==0.2.0
+torch==2.13.0+cu130
+transformers==5.27.1
