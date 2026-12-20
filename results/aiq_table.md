@@ -6,6 +6,7 @@ accuracy convention: mean fractional grader score (RouterBench)
 mean accuracy: SLM 0.4115  LLM 0.6588
 mean recomputed $/query: SLM 0.000108  LLM 0.008547
 cost cross-check (recomputed / stored): SLM 1.16x  LLM 1.00x  (1.0 = no 10x scaling issue in this file)
+RouteLLM checkpoint provenance: routellm/bert_gpt4_augmented was trained on GPT-4/Mixtral and is evaluated here on GPT-4/Mistral
 label overlap: both correct 2708, SLM correct & LLM wrong 38, SLM wrong & LLM correct 4411
 
 ## AIQ (area under cost-accuracy Pareto frontier)

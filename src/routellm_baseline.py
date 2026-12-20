@@ -4,8 +4,13 @@ routellm_baseline.py -- the ONLY external baseline: RouteLLM's BERT router.
 The checkpoint (``routellm/bert_gpt4_augmented``) is downloaded locally, so no
 network or API key is needed at run time.  RouteLLM returns a strong-model win
 rate in [0, 1]; we threshold it to choose GPT-4 (escalate) or Mistral (stay),
-and sweep the threshold to trace the cost-accuracy curve.  Nothing else about
-RouteLLM is used -- no other baselines, no utility or regret.
+and sweep the threshold to trace the cost-accuracy curve.
+
+Important provenance: the BERT router was trained on RouteLLM's augmented
+preference data for the **GPT-4 (strong) vs Mixtral (weak)** pair.  Here we
+evaluate it on RouterBench's **GPT-4 vs Mistral** pair; it is a transferred
+scorer, not a router trained on Mistral.  Nothing else about RouteLLM is used
+-- no other baselines, no utility or regret.
 """
 from __future__ import annotations
 

@@ -37,7 +37,6 @@ GPT_MODELS = (LLM, ALT_LLM)
 HERE = os.path.dirname(__file__)
 DATA_DIR = os.path.join(HERE, "..", "data")
 DEFAULT_DATA = os.path.join(DATA_DIR, "routerbench_5shot.pkl")
-FALLBACK_DATA = os.path.join(DATA_DIR, "routerbench_0shot.pkl")
 MISTRAL_TOK = os.path.join(DATA_DIR, "mistral_tokenizer.model.v1")
 
 
@@ -89,17 +88,12 @@ class TokenCounters:
 
 def load_gsm8k(path=DEFAULT_DATA, llm=LLM, n=None):
     """Return a dict of aligned numpy arrays for the GSM8K rows only."""
-    requested = path
     path = os.path.abspath(path)
-    if not os.path.exists(path) and os.path.abspath(requested) == os.path.abspath(DEFAULT_DATA) and os.path.exists(FALLBACK_DATA):
-        # The full 5-shot RouterBench file is large and may be stored locally only.
-        # Fall back to the 0-shot file when present so a fresh clone can still run.
-        print(f"NOTE: {os.path.basename(DEFAULT_DATA)} not found; using {os.path.basename(FALLBACK_DATA)} instead.")
-        path = os.path.abspath(FALLBACK_DATA)
     if not os.path.exists(path):
         raise FileNotFoundError(
             f"RouterBench dataset not found at {path}. "
-            f"Place routerbench_5shot.pkl (preferred) or routerbench_0shot.pkl in {os.path.abspath(DATA_DIR)}."
+            f"Run `python scripts/setup_data.py` to download the exact "
+            f"routerbench_5shot.pkl into {os.path.abspath(DATA_DIR)}."
         )
     df = pd.read_pickle(path)
     g = df[df["eval_name"].astype(str).str.startswith("grade-school-math")]
@@ -150,6 +144,8 @@ def setup_notes(d) -> str:
         f"LLM {d['cost_llm'].mean():.6f}\n"
         f"cost cross-check (recomputed / stored): SLM {ratio_slm:.2f}x  "
         f"LLM {ratio_llm:.2f}x  (1.0 = no 10x scaling issue in this file)\n"
+        "RouteLLM checkpoint provenance: routellm/bert_gpt4_augmented was trained "
+        "on GPT-4/Mixtral and is evaluated here on GPT-4/Mistral\n"
         f"label overlap: both correct {int(both.sum())}, "
         f"SLM correct & LLM wrong {int(saved.sum())}, "
         f"SLM wrong & LLM correct {int(gained.sum())}\n"
