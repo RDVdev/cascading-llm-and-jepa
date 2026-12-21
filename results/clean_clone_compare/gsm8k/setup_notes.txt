@@ -1,0 +1,10 @@
+dataset: RouterBench GSM8K [gsm8k]  C:\Users\devan\OneDrive - Research.iiit.ac.in - IIIT Hyderabad\Desktop\research\supply chain research\cascading-llm-and-jepa\data\routerbench_5shot.pkl
+selector: names=('grade-school-math',) prefixes=() regex=None
+rows: 600   SLM: mistralai/mistral-7b-chat   LLM: gpt-4-1106-preview
+accuracy convention: mean fractional grader score (RouterBench)
+mean accuracy: SLM 0.4163  LLM 0.6592
+mean recomputed $/query: SLM 0.000106  LLM 0.008458
+cost cross-check (recomputed / stored): SLM 1.16x  LLM 1.00x  (1.0 = no 10x scaling issue in this file)
+RouteLLM checkpoint provenance: routellm/bert_gpt4_augmented was trained on GPT-4/Mixtral and is evaluated here on GPT-4/Mistral
+JEPA config: query_encoder=tfidf_svd response_encoder=tfidf_svd answer_mode=slm stage1_epochs=12 n_folds=5
+label overlap: both correct 220, SLM correct & LLM wrong 2, SLM wrong & LLM correct 351

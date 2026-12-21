@@ -1,5 +1,16 @@
 # RouterBench
 
+This repository's canonical input is `routerbench_5shot.pkl` (downloaded by
+`scripts/setup_data.py`). It contains GSM8K and MMLU but **no** HumanEval,
+IFEval or creative-writing rows. Exact external pickles should be placed here
+as `routerbench_humaneval.pkl`, `routerbench_ifeval.pkl` and
+`routerbench_creative_writing.pkl`; see `src/benchmarks/*/README.md` for the
+required RouterBench-format schema.
+
+---
+
+# Upstream RouterBench README
+
 ### [Paper](https://arxiv.org/abs/2403.12031) | [Dataset](https://huggingface.co/datasets/withmartian/routerbench)
 
 The code for the paper ROUTERBENCH: A Benchmark for Multi-LLM Routing System

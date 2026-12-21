@@ -1,103 +1,204 @@
-# JEPA cascade vs RouteLLM — RouterBench GSM8K (initial experiment)
+# JEPA cascade vs RouteLLM — five benchmarks, one configurable implementation
 
-A deliberately small comparison: **JEPA cascade** against **RouteLLM only**, on
-RouterBench's GSM8K slice. Each method is run at every threshold it supports;
-every run yields one `(cost, accuracy)` point. The cost–accuracy Pareto frontier
-is plotted and **AIQ** (area under that frontier, cost normalised by LLM-only)
-is the single reported metric. No utility, no regret, no other baselines.
+A deliberately small comparison: **JEPA cascade** against **RouteLLM only**, run
+separately on five benchmarks:
+
+| key | benchmark | source | status |
+|---|---|---|---|
+| `gsm8k` | RouterBench GSM8K | `routerbench_5shot.pkl`, `eval_name=grade-school-math` | runs offline after setup |
+| `mmlu` | RouterBench MMLU | all `mmlu-*` rows in `routerbench_5shot.pkl` | runs offline after setup |
+| `humaneval` | HumanEval | exact external pickle | needs `data/routerbench_humaneval.pkl` |
+| `ifeval` | IFEval | exact external pickle | needs `data/routerbench_ifeval.pkl` |
+| `creative_writing` | Creative Writing | exact external pickle | needs `data/routerbench_creative_writing.pkl` |
+
+For each benchmark, every threshold for both methods gives one `(cost, accuracy)`
+point. The cost–accuracy Pareto frontier is plotted and **AIQ** (area under that
+frontier, cost normalised by LLM-only) is the reported metric. No utility, no
+regret, no other baselines. The three external benchmarks are **not** replaced
+by proxies: HumanEval is not MBPP, IFEval is not MT-Bench, and creative writing
+is not MT-Bench.
 
 ## Reproduce
 
 ```bash
 pip install -r requirements.txt
-python scripts/setup_data.py   # one-time download of the exact offline inputs
-python src/run_aiq.py
+python scripts/setup_data.py       # exact 5-shot pickle + RouteLLM checkpoint
+python src/run_all.py              # all five; external ones skipped if absent
 ```
 
-Or run `notebooks/combined_src.ipynb`, which contains every `src/` file as one
-cell per file and displays the AIQ tables and the Pareto figure inline.
-
-`--data` selects a different RouterBench pickle, `--llm gpt-3.5-turbo-1106`
-swaps the strong model, `--epochs` changes JEPA pretraining, and `--quick`
-runs on the first 600 rows for a smoke test. The exact input files are
-downloaded once by `scripts/setup_data.py` (see Setup); after that, the run is
-fully offline.
-
-### Clean-clone verification (2026-12-20)
-
-A fresh clone without `data/routerbench_5shot.pkl` or router weights was
-verified with:
+Single benchmark:
 
 ```bash
-pip install -r requirements.txt
-python scripts/setup_data.py
-python src/run_aiq.py
+python src/benchmarks/gsm8k/run.py
+python src/benchmarks/mmlu/run.py
+python src/benchmarks/humaneval/run.py                 # after supplying its pickle
+python src/run_aiq.py                                  # legacy GSM8K command
 ```
 
-The clone run used all 7,450 GSM8K rows and produced AIQ **0.5352** (RouteLLM)
-and **0.5423** (JEPA cascade). Its `results/aiq_table.csv` was byte-for-byte
-identical to the committed table (SHA256
-`1b549061bd6b9f18dfcf2771872e7de2d39a693673e8fa442b365e824c0713aa`), and the
-markdown table and Pareto PNG matched apart from the dataset path recorded in
-the header. This confirms the default command is reproducible from a clean
-clone once the documented setup step is run.
+The canonical single-benchmark path is `src/benchmarks/<key>/run.py`. The older
+`src/run_aiq.py` command still works: it now uses the same configurable core,
+writes `results/gsm8k/`, and also copies the artifacts into `results/` for
+backwards compatibility.
 
-## Outputs (the only two results)
+Or open one of the five notebooks:
 
-- `results/aiq_table.csv` / `results/aiq_table.md` — every threshold for both
-  methods with cost, accuracy and escalation rate, plus the AIQ summary.
-- `results/cost_accuracy_pareto.png` — cost vs accuracy, all operating points
-  and both Pareto frontiers.
+```text
+notebooks/gsm8k.ipynb
+notebooks/mmlu.ipynb
+notebooks/humaneval.ipynb
+notebooks/ifeval.ipynb
+notebooks/creative_writing.ipynb
+```
 
-`results/setup_notes.txt` records the data provenance and sanity checks.
+Each notebook has **one first code cell** for configuration. Change any value
+there, run all cells, and both the notebook and the `src/` entry points use the
+new configuration.
 
-## Setup
+## One config file / one cell
 
-- **Data (exact 5-shot source):** The reported run uses
-  `data/routerbench_5shot.pkl`, downloaded by `scripts/setup_data.py` from
-  Hugging Face dataset `withmartian/routerbench`, file `routerbench_5shot.pkl`
-  (SHA256 `fbd7d3d16fba2759a18fa0ad44409d3e0e92ba80d03d90827eed1a6d084c9ffe`).
-  The script verifies the checksum; the default run requires this exact file and
-  does not silently substitute the 0-shot pickle. The GSM8K slice is filtered to
-  `eval_name` beginning `grade-school-math` -> 7,450 rows. The 5-shot file is
-  used to match the paper's reported setting; although the 0-shot and 5-shot
-  GSM8K rows are identical, only the 5-shot file is accepted by the default
-  command. `data/routerbench_0shot.pkl` is tracked only as reference data.
+Everything configurable lives in `src/experiment_config.py` as `CONFIG`:
+
+- **dataset selector**: data file, exact `eval_names`, `eval_prefixes`, regex,
+  SLM/LLM names, model pair;
+- **JEPA encoders**: `query_encoder` and `response_encoder` with `kind`
+  (`tfidf_svd`, `tfidf_dense`, `hashing_svd`, `char_tfidf_svd`), dimensions,
+  n-grams, `min_df`, seed;
+- **what the model sees**: `answer_mode`
+  - `slm` — `E(query, SLM answer)`: the deployable cascade (default),
+  - `none` — `E(query, zeros)`: query-only routing state,
+  - `llm` — `E(query, LLM answer)`: diagnostic upper bound; leaks the strong
+    answer and is not deployable;
+  - `stage1_use_answers` controls whether self-supervised stage 1 sees response
+    text (it still uses no correctness labels);
+- **JEPA training**: latent/embedding/hidden sizes, stage-1 epochs, batch size,
+  learning rate, reconstruction and VICReg weights, seed;
+- **labelled heads**: fold count, steps, learning rate, weight decay,
+  validation fraction, seed, and fresh-head-per-fold cross-fitting;
+- **score/threshold**: rank method, `(n + offset)` normalisation (offset `1`
+  keeps scores in `(0, 1)` so threshold `1.0` escalates none), and the
+  `>= threshold` rule;
+- **RouteLLM**: checkpoint, batch size, threshold grid;
+- **cost**: prices and per-model tokenizers;
+- **run control**: results directory, skip-missing flag, dataset order.
+
+The notebook cell applies dotted overrides with `apply_overrides`:
+
+```python
+OVERRIDES = {
+    "jepa.answer_mode": "none",
+    "jepa.query_encoder.kind": "char_tfidf_svd",
+    "jepa.stage1_epochs": 6,
+    "jepa.n_folds": 5,
+    "router.n_thresholds": 11,
+}
+cfg = apply_overrides(deepcopy(CONFIG), OVERRIDES)
+```
+
+Equivalent from the command line:
+
+```bash
+python src/run_all.py --overrides overrides.json
+python src/run_all.py --datasets gsm8k mmlu --quick
+python src/run_all.py --print-config
+```
+
+## Five implementations
+
+Each folder has its own runnable implementation and README:
+
+```text
+src/benchmarks/gsm8k/{run.py,README.md}
+src/benchmarks/mmlu/{run.py,README.md}
+src/benchmarks/humaneval/{run.py,README.md}
+src/benchmarks/ifeval/{run.py,README.md}
+src/benchmarks/creative_writing/{run.py,README.md}
+```
+
+`src/core/` holds the shared, configurable implementation: `encoders.py`,
+`routerbench_data.py`, `jepa_pipeline.py`, `routellm_pipeline.py`, `aiq.py`,
+`runner.py`. `src/train_jepa.py` gained only two optional config arguments
+(`lam_reg`, `zero_source_response`); the model definition and training logic are
+otherwise unchanged.
+
+## Exact external datasets
+
+The public `withmartian/routerbench` pickle has GSM8K, all MMLU subjects, MBPP,
+MT-Bench, etc., but **no** `humaneval`, `ifeval`, or creative-writing rows. For
+those three, supply a RouterBench-format pickle at:
+
+```text
+data/routerbench_humaneval.pkl
+data/routerbench_ifeval.pkl
+data/routerbench_creative_writing.pkl
+```
+
+Required columns: `sample_id`, `prompt`, `eval_name`,
+`oracle_model_to_route_to`, the two model score columns
+(`mistralai/mistral-7b-chat`, `gpt-4-1106-preview`), and
+`<model>|model_response` / `<model>|total_cost` for both. Prompts and responses
+may be strings or stringified lists of strings. Expected `eval_name` values are
+listed in `src/experiment_config.py` and each benchmark README. Validate a file
+before running:
+
+```bash
+python scripts/validate_external_data.py humaneval
+python scripts/validate_external_data.py ifeval --path my_file.pkl
+```
+
+If a different model pair is used in an external file, override
+`datasets.<key>.llm`, `cost.prices` and `cost.tokenizer_path` in the config.
+
+## Outputs
+
+```text
+results/gsm8k/{aiq_table.csv,aiq_table.md,cost_accuracy_pareto.png,setup_notes.txt,config.json,jepa_info.json}
+results/mmlu/...
+results/humaneval/...   # after the external pickle is supplied
+results/ifeval/...
+results/creative_writing/...
+```
+
+`setup_notes.txt` records provenance, selector, row count, model pair, cost
+cross-check, config summary and label overlap. `config.json` records the exact
+effective configuration used. The historical `results/aiq_table.*` paths remain
+as GSM8K copies written by `python src/run_aiq.py`.
+
+### Current results
+
+| benchmark | rows | RouteLLM AIQ | JEPA cascade AIQ |
+|---|---:|---:|---:|
+| GSM8K | 7,450 | 0.5352 | 0.5425 |
+| MMLU | 14,042 | 0.7031 | 0.6906 |
+| HumanEval | external pickle required | — | — |
+| IFEval | external pickle required | — | — |
+| Creative Writing | external pickle required | — | — |
+
+## Setup and provenance
+
+- **Exact 5-shot data:** `scripts/setup_data.py` downloads
+  `withmartian/routerbench::routerbench_5shot.pkl` and verifies SHA256
+  `fbd7d3d16fba2759a18fa0ad44409d3e0e92ba80d03d90827eed1a6d084c9ffe`. The GSM8K
+  selector is `eval_name=grade-school-math` (7,450 rows); MMLU pools all
+  `mmlu-*` rows (14,042 rows). The default run does not silently substitute the
+  0-shot pickle. `data/routerbench_0shot.pkl` is tracked only as reference data.
+- **Router checkpoint:** the same script downloads official
+  `routellm/bert_gpt4_augmented` config/tokenizer/weights into
+  `data/bert_gpt4_augmented/`; `model.safetensors` SHA256 is
+  `e2a92240bad1c7fb9befbf021a62fad5feb1e2a3990d53a28d160a39bb1cac7b`.
 - **Pair:** SLM `mistralai/mistral-7b-chat`, LLM `gpt-4-1106-preview`.
-- **Accuracy:** mean fractional grader score (RouterBench convention), matching
-  the paper's 0.411 / 0.658 figures.
-- **Cost:** recomputed per query from `prompt` + `<model>|model_response` with
-  each model's own tokenizer (Mistral SentencePiece, GPT `cl100k_base`) and real
-  prices ($/1M in/out: 0.20/0.20, 10/30). The logged `total_cost` is kept only
-  as a cross-check: in this file GPT-4 matches exactly (no 10x issue), Mistral
-  is understated ~1.16x because RouterBench counts its tokens with GPT's
-  tokenizer.
-- **RouteLLM:** `scripts/setup_data.py` downloads the official
-  `routellm/bert_gpt4_augmented` config, tokenizer and
-  `model.safetensors` (SHA256
-  `e2a92240bad1c7fb9befbf021a62fad5feb1e2a3990d53a28d160a39bb1cac7b`)
-  into `data/bert_gpt4_augmented/`. The router scores each prompt; thresholds
-  `0.0 .. 1.0` in 0.05 steps choose GPT-4 vs Mistral. Route to the LLM if
-  win-rate >= threshold. **Model pair:** the BERT checkpoint was trained on
-  RouteLLM's augmented preference data for **GPT-4 (strong) vs Mixtral
-  (weak)**; this experiment evaluates it on RouterBench's **GPT-4 vs Mistral**
-  pair. It is therefore a transferred scorer, not a router trained on Mistral.
-- **JEPA:** the original `models.py` + `train_jepa.py` are kept unchanged.
-  Offline TF-IDF/SVD features represent query and answers; stage-1 JEPA is
-  self-supervised on all rows (no correctness labels), then quality/delta heads
-  are fitted with 5-fold cross-fitting. For each fold the prediction heads are
-  freshly initialized and trained only on that fold's training split, then used
-  to score the held-out split. The learned gain from escalating to the LLM is
-  ranked to `(0, 1)` and swept over the same thresholds, so threshold `1.0`
-  escalates none and threshold `0.0` escalates all. The cascade always pays for
-  the SLM and pays for the LLM only on escalation.
+  RouteLLM's BERT checkpoint was **trained on GPT-4/Mixtral** and is
+  **evaluated here on GPT-4/Mistral**: it is a transferred scorer, not a router
+  trained on Mistral.
+- **Accuracy:** mean fractional grader score (RouterBench convention).
+- **Cost:** recomputed from `prompt` + `<model>|model_response` with each
+  model's own tokenizer (Mistral SentencePiece, GPT `cl100k_base`) and real
+  prices ($/1M in/out: 0.20/0.20, 10/30). Logged `total_cost` is kept only as a
+  cross-check.
+- **JEPA:** stage 1 is self-supervised on all rows; quality/delta heads are
+  cross-fitted with a fresh head per fold. Each fold's head sees only that
+  fold's training labels and scores only held-out rows.
 
-## Code layout
+## Verification status
 
-Kept from the initial JEPA work: `src/models.py`, `src/train_jepa.py`,
-`src/cascade.py` (plus `src/data.py` reduced to a constants stub).
-
-New minimal path: `src/routerbench_gsm8k.py` (loader + cost recompute),
-`src/routellm_baseline.py`, `src/jepa_cascade.py`, `src/aiq.py`,
-`src/run_aiq.py`. The earlier C1–C10 synthetic benchmark, notebooks and
-multi-baseline reporting were removed.
+See `results/VERIFICATION.md` for the clean-clone setup test, full run outputs,
+endpoint checks and external-dataset status.

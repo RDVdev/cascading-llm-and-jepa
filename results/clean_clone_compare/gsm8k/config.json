@@ -1,0 +1,176 @@
+{
+  "datasets": {
+    "gsm8k": {
+      "key": "gsm8k",
+      "title": "RouterBench GSM8K",
+      "data_file": "C:\\Users\\devan\\OneDrive - Research.iiit.ac.in - IIIT Hyderabad\\Desktop\\research\\supply chain research\\cascading-llm-and-jepa\\data\\routerbench_5shot.pkl",
+      "eval_names": [
+        "grade-school-math"
+      ],
+      "eval_prefixes": [],
+      "eval_regex": null,
+      "slm": "mistralai/mistral-7b-chat",
+      "llm": "gpt-4-1106-preview",
+      "availability": "local",
+      "notes": "5-shot paper setting; 7,450 rows."
+    },
+    "mmlu": {
+      "key": "mmlu",
+      "title": "RouterBench MMLU (all subjects)",
+      "data_file": "C:\\Users\\devan\\OneDrive - Research.iiit.ac.in - IIIT Hyderabad\\Desktop\\research\\supply chain research\\cascading-llm-and-jepa\\data\\routerbench_5shot.pkl",
+      "eval_names": [],
+      "eval_prefixes": [
+        "mmlu-"
+      ],
+      "eval_regex": null,
+      "slm": "mistralai/mistral-7b-chat",
+      "llm": "gpt-4-1106-preview",
+      "availability": "local",
+      "notes": "All mmlu-* eval_names pooled; 14,042 rows in the 5-shot file."
+    },
+    "humaneval": {
+      "key": "humaneval",
+      "title": "HumanEval (external exact dataset)",
+      "data_file": "C:\\Users\\devan\\OneDrive - Research.iiit.ac.in - IIIT Hyderabad\\Desktop\\research\\supply chain research\\cascading-llm-and-jepa\\data\\routerbench_humaneval.pkl",
+      "eval_names": [
+        "humaneval"
+      ],
+      "eval_prefixes": [
+        "humaneval-"
+      ],
+      "eval_regex": null,
+      "slm": "mistralai/mistral-7b-chat",
+      "llm": "gpt-4-1106-preview",
+      "availability": "external",
+      "notes": "The public RouterBench pickle has no humaneval rows. Supply a RouterBench-format pickle with eval_name == 'humaneval'."
+    },
+    "ifeval": {
+      "key": "ifeval",
+      "title": "IFEval (external exact dataset)",
+      "data_file": "C:\\Users\\devan\\OneDrive - Research.iiit.ac.in - IIIT Hyderabad\\Desktop\\research\\supply chain research\\cascading-llm-and-jepa\\data\\routerbench_ifeval.pkl",
+      "eval_names": [
+        "ifeval"
+      ],
+      "eval_prefixes": [
+        "ifeval-"
+      ],
+      "eval_regex": null,
+      "slm": "mistralai/mistral-7b-chat",
+      "llm": "gpt-4-1106-preview",
+      "availability": "external",
+      "notes": "The public RouterBench pickle has no ifeval rows. Supply a RouterBench-format pickle with eval_name == 'ifeval'."
+    },
+    "creative_writing": {
+      "key": "creative_writing",
+      "title": "Creative Writing (external exact dataset)",
+      "data_file": "C:\\Users\\devan\\OneDrive - Research.iiit.ac.in - IIIT Hyderabad\\Desktop\\research\\supply chain research\\cascading-llm-and-jepa\\data\\routerbench_creative_writing.pkl",
+      "eval_names": [
+        "creative_writing",
+        "creative-writing",
+        "creative writing"
+      ],
+      "eval_prefixes": [
+        "creative_writing-",
+        "creative-writing-"
+      ],
+      "eval_regex": null,
+      "slm": "mistralai/mistral-7b-chat",
+      "llm": "gpt-4-1106-preview",
+      "availability": "external",
+      "notes": "The public RouterBench pickle has no creative-writing rows. Supply a RouterBench-format pickle with the exact eval_name above."
+    }
+  },
+  "active_dataset": "gsm8k",
+  "jepa": {
+    "query_encoder": {
+      "kind": "tfidf_svd",
+      "max_features": 8000,
+      "ngram_range": [
+        1,
+        2
+      ],
+      "min_df": 2,
+      "n_components": 48,
+      "seed": 0,
+      "sublinear_tf": true,
+      "analyzer": "word"
+    },
+    "response_encoder": {
+      "kind": "tfidf_svd",
+      "max_features": 8000,
+      "ngram_range": [
+        1,
+        2
+      ],
+      "min_df": 2,
+      "n_components": 48,
+      "seed": 0,
+      "sublinear_tf": true,
+      "analyzer": "word"
+    },
+    "answer_mode": "slm",
+    "stage1_use_answers": true,
+    "stage1_embed_models": true,
+    "d_lat": 64,
+    "d_emb": 16,
+    "hid": 128,
+    "stage1_epochs": 12,
+    "stage1_bs": 512,
+    "stage1_lr": 0.002,
+    "lam_rec": 0.5,
+    "lam_reg": 0.1,
+    "stage1_seed": 0,
+    "n_folds": 5,
+    "head_steps": 650,
+    "head_lr": 0.003,
+    "head_wd": 0.001,
+    "head_val_frac": 0.2,
+    "head_seed": 0,
+    "rank_method": "average",
+    "score_denominator_offset": 1,
+    "escalate_on_equal": true
+  },
+  "router": {
+    "checkpoint": "C:\\Users\\devan\\OneDrive - Research.iiit.ac.in - IIIT Hyderabad\\Desktop\\research\\supply chain research\\cascading-llm-and-jepa\\data\\bert_gpt4_augmented",
+    "batch_size": 64,
+    "threshold_start": 0.0,
+    "threshold_end": 1.0,
+    "n_thresholds": 21
+  },
+  "cost": {
+    "prices": {
+      "mistralai/mistral-7b-chat": [
+        0.2,
+        0.2
+      ],
+      "gpt-4-1106-preview": [
+        10.0,
+        30.0
+      ],
+      "gpt-3.5-turbo-1106": [
+        1.0,
+        2.0
+      ]
+    },
+    "tokenizer_kind": {
+      "mistralai/mistral-7b-chat": "mistral",
+      "gpt-4-1106-preview": "tiktoken",
+      "gpt-3.5-turbo-1106": "tiktoken"
+    },
+    "tokenizer_path": {
+      "mistralai/mistral-7b-chat": "C:\\Users\\devan\\OneDrive - Research.iiit.ac.in - IIIT Hyderabad\\Desktop\\research\\supply chain research\\cascading-llm-and-jepa\\data\\mistral_tokenizer.model.v1"
+    },
+    "tiktoken_encoding": "cl100k_base"
+  },
+  "results_dir": "results\\clean_clone_compare",
+  "data_dir": "C:\\Users\\devan\\OneDrive - Research.iiit.ac.in - IIIT Hyderabad\\Desktop\\research\\supply chain research\\cascading-llm-and-jepa\\data",
+  "skip_missing_datasets": true,
+  "dataset_order": [
+    "gsm8k",
+    "mmlu",
+    "humaneval",
+    "ifeval",
+    "creative_writing"
+  ],
+  "run_name": "aiq"
+}

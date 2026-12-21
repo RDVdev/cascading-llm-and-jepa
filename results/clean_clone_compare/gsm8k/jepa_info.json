@@ -1,0 +1,18 @@
+{
+  "stage1_loss": 1.5357695817947388,
+  "query_encoder": {
+    "kind": "tfidf_svd",
+    "dim": 48,
+    "raw_features": 3533
+  },
+  "response_encoder": {
+    "kind": "tfidf_svd",
+    "dim": 48,
+    "raw_features": 4899
+  },
+  "answer_mode": "slm",
+  "stage1_use_answers": true,
+  "d_text": 48,
+  "epochs": 12,
+  "n_folds": 5
+}

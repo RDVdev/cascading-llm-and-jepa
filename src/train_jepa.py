@@ -212,11 +212,17 @@ def _ema(tgt, ctx):
 # stage 1: self-supervised trajectory JEPA
 # ---------------------------------------------------------------------------
 def stage1_pretrain(model, q, R, ladder, epochs=20, bs=256, lr=2e-3, seed=0,
-                    verbose=False, lam_rec=LAM_REC):
+                    verbose=False, lam_rec=LAM_REC, lam_reg=LAM_REG,
+                    zero_source_response=False):
     rows = build_transition_rows(q, R, ladder)
+    if zero_source_response:
+        # Query-only state config: keep response targets, remove answer evidence
+        # from the state input (stage 1 is still self-supervised, no labels).
+        rows["r"] = np.zeros_like(rows["r"])
+        rows["gr"] = np.zeros_like(rows["gr"])
     tr = {k: model.P[k] for k in ("state", "trans", "goal", "emb", "rec")}
     aux, st = {"tgt": model.P["tgt"]}, adam_init(tr)
-    loss_fn = make_stage1_loss(lam_rec=lam_rec)
+    loss_fn = make_stage1_loss(lam_rec=lam_rec, lam_reg=lam_reg)
 
     rng = np.random.default_rng(seed)
     hist = dict(loss=[], trans=[], goal=[], rec=[], std=[], rank=[])
@@ -243,7 +249,9 @@ def stage1_pretrain(model, q, R, ladder, epochs=20, bs=256, lr=2e-3, seed=0,
         std, rank = Mo.latent_diagnostics(z)
         # held-in components (cheap, one batch)
         b = perm[:bs]
-        bg = np.arange(min(bs, len(rows["gq"])))
+        # Clipped to the batch length so tiny external datasets do not create
+        # goal-target shape mismatches.
+        bg = rng.integers(0, len(rows["gq"]), len(b))
         te, ge, rl = _stage1_parts(tr, aux, jnp.asarray(rows["q"][b]), jnp.asarray(rows["r"][b]),
                                    jnp.asarray(rows["m"][b]), jnp.asarray(rows["tgt"][b]),
                                    jnp.asarray(rows["gq"][bg]), jnp.asarray(rows["gr"][bg]),
